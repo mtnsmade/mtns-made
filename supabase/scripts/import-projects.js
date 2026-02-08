@@ -15,9 +15,12 @@ const fs = require('fs');
 // CONFIGURATION
 // ============================================
 
+// Load environment variables
+require('dotenv').config();
+
 const CONFIG = {
-  supabaseUrl: 'https://epszwomtxkpjegbjbixr.supabase.co',
-  supabaseKey: '[old-key-removed]',
+  supabaseUrl: process.env.SUPABASE_URL,
+  supabaseKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
 
   projectsCsv: '/Users/paulmosig/Downloads/MTNS MADE - Projects - 64aa150f02bee661d503cf59.csv',
 

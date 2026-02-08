@@ -5,9 +5,12 @@
 
 const { createClient } = require('@supabase/supabase-js');
 
+// Load environment variables
+require('dotenv').config();
+
 const supabase = createClient(
-  'https://epszwomtxkpjegbjbixr.supabase.co',
-  '[old-key-removed]'
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
 async function audit() {

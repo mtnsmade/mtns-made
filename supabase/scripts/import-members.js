@@ -18,10 +18,13 @@ const path = require('path');
 // CONFIGURATION
 // ============================================
 
+// Load environment variables
+require('dotenv').config();
+
 const CONFIG = {
   // Supabase connection (use service role key for imports)
-  supabaseUrl: process.env.SUPABASE_URL || 'https://epszwomtxkpjegbjbixr.supabase.co',
-  supabaseKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '[old-key-removed]',
+  supabaseUrl: process.env.SUPABASE_URL,
+  supabaseKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
 
   // CSV file path
   csvPath: process.env.CSV_PATH || '/Users/paulmosig/Downloads/MTNS MADE - Members - 64a938756620ae4bee88df34.csv',

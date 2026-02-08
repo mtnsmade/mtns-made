@@ -15,9 +15,12 @@ const fs = require('fs');
 // CONFIGURATION
 // ============================================
 
+// Load environment variables
+require('dotenv').config();
+
 const CONFIG = {
-  supabaseUrl: process.env.SUPABASE_URL || 'https://epszwomtxkpjegbjbixr.supabase.co',
-  supabaseKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '[old-key-removed]',
+  supabaseUrl: process.env.SUPABASE_URL,
+  supabaseKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
 
   memberstackCsv: '/Users/paulmosig/Downloads/member-export-2026-02-06T05-35-58-410Z.csv',
 

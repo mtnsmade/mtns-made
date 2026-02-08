@@ -20,9 +20,12 @@ const fs = require('fs');
 // CONFIGURATION
 // ============================================
 
+// Load environment variables
+require('dotenv').config();
+
 const CONFIG = {
-  supabaseUrl: 'https://epszwomtxkpjegbjbixr.supabase.co',
-  supabaseKey: '[old-key-removed]',
+  supabaseUrl: process.env.SUPABASE_URL,
+  supabaseKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
 
   // Export from Memberstack filtered to "active" and "trialling" members
   activeMembersCsv: '/Users/paulmosig/Downloads/member-export-2026-02-06T06-59-24-172Z.csv',
