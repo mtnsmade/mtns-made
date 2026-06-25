@@ -4,10 +4,9 @@
  */
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { sendEmail, FROM_SUPPORT } from '../_shared/gmail.ts';
 
-const RESEND_API_KEY = Deno.env.get('RESEND_API') || '';
 const ADMIN_EMAIL = Deno.env.get('ADMIN_EMAIL') || 'support@mtnsmade.com.au';
-const FROM_EMAIL = 'MTNS MADE <support@mail.mtnsmade.com.au>';
 const SITE_URL = 'https://www.mtnsmade.com.au';
 
 interface EventSubmissionRequest {
@@ -35,14 +34,6 @@ serve(async (req) => {
     return new Response(
       JSON.stringify({ success: false, error: 'Method not allowed' }),
       { status: 405, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    );
-  }
-
-  if (!RESEND_API_KEY) {
-    console.error('RESEND_API_KEY not configured');
-    return new Response(
-      JSON.stringify({ success: false, error: 'Email service not configured' }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
 
@@ -105,31 +96,22 @@ Review in Admin Dashboard: ${SITE_URL}/admin/dashboard
 Please review and approve or reject this event within 48 hours.
 `;
 
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: FROM_EMAIL,
-        to: [ADMIN_EMAIL],
-        subject: `${subjectAction} Event for Review: ${body.eventName}`,
-        html: emailHtml,
-        text: emailText,
-      }),
+    const result = await sendEmail({
+      to: ADMIN_EMAIL,
+      subject: `${subjectAction} Event for Review: ${body.eventName}`,
+      html: emailHtml,
+      text: emailText,
+      from: FROM_SUPPORT,
     });
 
-    if (!response.ok) {
-      const error = await response.json();
-      console.error('Resend API error:', error);
+    if (!result.success) {
+      console.error('Email send error:', result.error);
       return new Response(
-        JSON.stringify({ success: false, error: error.message || 'Failed to send email' }),
+        JSON.stringify({ success: false, error: result.error || 'Failed to send email' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    const result = await response.json();
     console.log('Event submission notification sent:', result.id);
 
     return new Response(
