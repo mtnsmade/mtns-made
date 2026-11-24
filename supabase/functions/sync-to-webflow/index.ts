@@ -296,9 +296,13 @@ async function mapToWebflowFields(record: ProjectRecord, includeSlug: boolean = 
     fieldData['project-description'] = record.description;
   }
 
-  // Short description (AI-generated summary)
+  // Short description (AI-generated summary). Until one exists, fall back to the start of the
+  // description so the card is never blank (same truncation as the member path)
   if (record.short_description) {
     fieldData['project-short-description'] = record.short_description;
+  } else if (record.description) {
+    const cleanDesc = record.description.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+    fieldData['project-short-description'] = cleanDesc.substring(0, 150) + (cleanDesc.length > 150 ? '...' : '');
   }
 
   // Feature image (Webflow v2 image format)
