@@ -1,0 +1,183 @@
+# MTNS MADE: handover guide
+
+How the MTNS MADE website works, where everything lives, and how to change it safely. Written for whoever looks after the site next. Last updated 29 November 2026.
+
+Read this first, then `CLAUDE.md` (working notes) and `ROADMAP.md` (planned work).
+
+## 0. First day
+
+1. **Get access** to each account in section 1. Ask the MTNS MADE team for invites. Never share logins.
+2. **Install:**
+   - git;
+   - Node 20 (`npm ci`, for building `dist/`);
+   - the Supabase CLI, then run `supabase login` and `supabase link --project-ref epszwomtxkpjegbjbixr`;
+   - Python 3 (for the site checks).
+3. **Create `cred.env`** in the repo root, with the key names in section 5. It's gitignored. Get the values from the account owners, never from chat or email history.
+4. **Run the site checks once** (section 6) to make your own baseline before you change anything.
+
+Webflow has a staging domain, `mtns-made.webflow.io`. In the Designer's publish dialog you can publish to that domain only, which lets you check a change before it goes to the custom domains.
+
+## 1. The systems and what each one does
+
+| System | What it does here | Account to transfer |
+|---|---|---|
+| **Webflow** | The website, its pages and templates, and the CMS (members, projects, events, directories, stories and so on). Site ID `64229aff3da29012f062753c`. Served on www.mtnsmade.com.au, mtnsmade.com.au, www.mtnsmade.com and mtnsmade.com. | Webflow workspace and site plan |
+| **Memberstack** | Member logins, signup and the membership plans. It controls what logged-in members see through `data-ms-*` attributes on Webflow elements. | Memberstack app |
+| **Stripe** | Billing for the membership plans. Memberstack creates the subscriptions in Stripe. | Stripe account |
+| **Supabase** | The member database, file storage, and the "edge functions" (small server programs) that keep Memberstack, Supabase and Webflow in step. Project ref `epszwomtxkpjegbjbixr`. | Supabase organisation |
+| **Google Workspace (Gmail API)** | Sends the site's emails (reminders, notifications, contact forms) through a service account. Code: `supabase/functions/_shared/gmail.ts`. | Google Workspace |
+| **Mailchimp** | Newsletter lists. | Mailchimp account |
+| **GitHub** (`mtnsmade/mtns-made`, public) | This repo. It holds the front-end scripts Webflow loads, the edge functions and the database migrations. | GitHub organisation |
+| **jsDelivr and GitHub Pages** | Serve the scripts in this repo to the live site (see section 4). No account needed. | none |
+| **Domain registrar and DNS** | The four domains above. | Registrar account |
+
+## 2. How the pieces talk to each other
+
+**Signup:** `/join/type` lists the plans. Each button goes to `/join/signup/2026?type=...&billing=...`, which runs `src/scripts/member-signup-2026.js`. Memberstack takes the payment through Stripe. Then:
+
+1. Memberstack calls the `memberstack-webhook` edge function.
+2. The webhook creates or updates the member in Supabase (`members` table).
+3. The member is sent to `/profile/onboarding` (`member-onboarding-supabase.js`).
+4. Once the profile is complete, `sync-to-webflow` creates or updates their Webflow CMS item. The item ID is stored in `members.webflow_id`.
+
+**Member edits:** profile, portfolio, projects and events are edited on the `/profile/*` pages. The scripts there (`member-edit-profile-supabase.js`, `member-projects-supabase.js`, `member-events-supabase.js`) call edge functions, and the functions write to Supabase and Webflow.
+
+**Cancellations and lapses:**
+- Memberstack calls the webhook, which archives the member's Webflow item and projects, then calls `publish-site` (a full site publish).
+- `lapsed-member-cleanup` runs daily as a safety net.
+
+**Source of truth:** when the systems disagree, Memberstack is right (its Plan first, then its custom fields), then Supabase, then Webflow.
+
+**Never change a Webflow collection or item ID by hand.** Supabase and the edge functions store them. Rebuilding or duplicating the Webflow site breaks every link between the systems.
+
+## 3. Scheduled jobs (Supabase pg_cron, times in UTC)
+
+| Job | When (UTC) | Function |
+|---|---|---|
+| daily-subscription-reconcile | 19:00 daily | `subscription-reconcile` |
+| daily-lapsed-member-cleanup | 19:15 daily | `lapsed-member-cleanup` |
+| daily-abandoned-signup-reminder | 21:00 daily | `abandoned-signup-reminder` |
+| daily-consistency-check (now weekly) | 19:00 Monday | `check-consistency` |
+| weekly-member-visibility-stocktake | 19:30 Monday | `member-visibility-stocktake` |
+| weekly-profile-reminder | 22:00 Sunday | `profile-reminder` |
+| project-reminder-weekly | 23:00 Sunday | `project-reminder` |
+| biweekly-support-report | 22:00 Tuesday and Thursday | `support-report` |
+
+This table comes from the migrations in `supabase/migrations/`. The live list is in Supabase, under Database, Cron jobs. Check it there: a job can be changed without a migration.
+
+## 4. How the live site gets its scripts (read this before changing any script)
+
+Webflow pages load the scripts in `src/scripts/` (and `dist/`) in one of three ways. Which one is set in each page's or template's custom code in Webflow:
+
+1. `cdn.jsdelivr.net/gh/mtnsmade/mtns-made@main/...` follows `main`. jsDelivr can cache for up to a day, so purge it at `https://purge.jsdelivr.net/gh/mtnsmade/mtns-made@main/<path>`.
+2. `cdn.jsdelivr.net/gh/mtnsmade/mtns-made@<commit>/...` is **pinned** to one commit. Pushing to `main` changes nothing here. To ship a fix, edit the embed in Webflow (Page settings, Custom code; also check Embed elements and Site settings), change the commit, publish, then confirm the live HTML loads the new URL.
+3. `mtnsmade.github.io/mtns-made/...` is the GitHub Pages build of `dist/`. It's rebuilt by `.github/workflows/deploy.yml` on every push to `main`.
+
+`src/scripts/` is the source. `dist/` is a minified build of it (`npm run build`, using Vite), and it is **committed to git**. So an embed that loads a `dist/` path only changes after you rebuild, commit and push `dist/`, which `npm run deploy` does in one step. Read the embed URL to see which file a page uses: `.../src/scripts/x.js` or `.../dist/scripts/x.js`.
+
+To see which scripts each live page loads, and whether any pin is behind `main`, run the site checks (section 6). The `scripts` check fails when a pinned embed is out of date. A stale pin broke all ten directory pages from 20 to 23 November 2026.
+
+## 5. Making changes
+
+**Edge functions** (`supabase/functions/<name>/index.ts`):
+
+```bash
+supabase functions deploy <name> --no-verify-jwt
+```
+
+This needs the Supabase CLI, logged in and linked (section 0). Shared code is in `supabase/functions/_shared/` and is bundled into each function at deploy time, so redeploy every function that imports a file you change. To list them:
+
+```bash
+grep -rl "_shared/memberstack" supabase/functions --include=index.ts
+```
+
+At 29 November 2026:
+
+| Shared file | Functions to redeploy when it changes |
+|---|---|
+| `_shared/memberstack.ts` | admin-update-member, check-consistency, lapsed-member-cleanup, member-self, memberstack-webhook, query-members, reconcile-members, subscription-reconcile |
+| `_shared/auth.ts` | admin-data, admin-tools, admin-update-member, lapsed-member-cleanup, manage-event, manage-opportunity, member-messages, member-self, publish-site, query-members, support-report |
+| `_shared/gmail.ts` | 19 functions, including memberstack-webhook and sync-to-webflow (use the grep) |
+
+`--no-verify-jwt` is needed because these functions check callers themselves (`_shared/auth.ts`: a member token, a staff login, or the internal secret), rather than through Supabase's own JWT check.
+
+To confirm a deploy:
+- The Supabase dashboard (Edge Functions, then the function) shows the new version and time.
+- Its Logs tab shows the next calls without errors.
+- For member-facing functions, do the action once as a test member, then check the next `check-consistency` report. Secrets are set in Supabase (Edge Functions, Secrets), never in code. They include `SUPABASE_SERVICE_ROLE_KEY`, `MEMBERSTACK_API_KEY`, `MEMBERSTACK_WEBHOOK_SECRET`, `WEBFLOW_API_TOKEN`, `MTNSMADE_NEW_API`, `GMAIL_SERVICE_ACCOUNT_JSON`, `INTERNAL_FN_SECRET`, `ADMIN_EMAIL` and `ANTHROPIC_API_KEY`.
+
+**Database changes:** add a numbered file in `supabase/migrations/` and apply it. A table that the browser can read needs the right grants and row-level security. Check before you change any permission: an old pinned script may still read that table (see section 4).
+
+**Front-end scripts:**
+1. Edit the file in `src/scripts/`.
+2. Push to `main`.
+3. Check whether any page pins the file (run `check.py` and look at `pinned_scripts` in its report). If one does, update its embed in Webflow and publish.
+
+**Webflow pages and templates:**
+- Make changes in the Designer.
+- `publish-site` can publish the whole site at any moment, whenever a member is cancelled or deleted. Never leave a visible change half-done. Build new sections hidden or on a draft page, then swap them in and publish in one sitting.
+- Never rename a class or ID that a script uses: `check.py --baseline` lists them, and fails if one disappears.
+
+**Local credentials:** `cred.env` in the repo root (gitignored) holds the API keys used by the local scripts, by name only: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WEBFLOW_API_TOKEN`, `WEBFLOW-NEW-API`, `SECRET_KEY` (the Memberstack admin key), `PUBLIC_KEY`, `STRIPE_RESTRICTED_KEY`, `MAILCHIMP_*` and `INTERNAL_FN_SECRET`. Rotate all of them when the handover is complete.
+
+## 6. Checking that nothing broke
+
+`scripts/site-checks/` has three scripts. Each one prints PASS or FAIL.
+
+- **`crawl.py`** fetches every sitemap URL and page politely.
+- **`check.py`** checks status codes, SEO fields, links, stale script pins and the class, ID and `data-ms-*` hooks the scripts rely on.
+- **`visual.py`** takes screenshots of every page and template at 4 widths, and compares them.
+
+`site-audit/` is gitignored, because the crawl data stays local. A new machine needs it set up once:
+
+```bash
+python3 -m venv site-audit/.venv && site-audit/.venv/bin/pip install beautifulsoup4 lxml playwright pillow && site-audit/.venv/bin/playwright install chromium
+```
+
+`site-audit/extra-paths.txt` lists the published static pages, one per line (for example `/about`). Sitemap URLs are added automatically. You can generate the list from the Webflow pages API or write it by hand.
+
+**Before a change** (the crawl takes about an hour):
+
+```bash
+site-audit/.venv/bin/python -I scripts/site-checks/crawl.py --out site-audit/crawl-BEFORE --extra site-audit/extra-paths.txt
+```
+
+```bash
+site-audit/.venv/bin/python -I scripts/site-checks/visual.py shoot site-audit/shots-BEFORE --crawl site-audit/crawl-BEFORE
+```
+
+**After the change,** run the same two commands with `AFTER` in place of `BEFORE`, then compare:
+
+```bash
+site-audit/.venv/bin/python -I scripts/site-checks/check.py site-audit/crawl-AFTER --baseline site-audit/crawl-BEFORE --allow site-audit/baseline-allow.tsv
+```
+
+```bash
+site-audit/.venv/bin/python -I scripts/site-checks/visual.py compare site-audit/shots-BEFORE site-audit/shots-AFTER --allow site-audit/visual-allow.txt
+```
+
+**The allow files** hold the noise you've already seen, so only new problems fail:
+- `baseline-allow.tsv`: problems that existed before, one `path<TAB>check` per line.
+- `visual-allow.txt`: pages whose JavaScript content changes between runs (directories, galleries).
+
+Both are optional.
+
+**Webflow changes affect every page that uses them.** A class, component or template edit changes every page that uses that class or component, not just the one you're looking at. The visual check covers one page per template and every static page, so it catches this.
+
+## 6a. Rolling back
+
+- **Webflow:** Site settings, Backups. Restoring a backup also rolls back CMS content edited since then, including member changes the sync made. So for a small mistake, it's usually better to undo the change by hand and republish. Keep the old section hidden, not deleted, until the new one has been live for a while, and the undo becomes a one-click swap.
+- **Scripts:** revert the commit and push. For a pinned embed, set it back to the previous commit and publish.
+- **Edge functions:** redeploy the previous version from git (`git checkout <commit> -- supabase/functions/<name>`, then deploy).
+
+After a change to anything a member uses, also watch these for a week:
+- the weekly `check-consistency` report;
+- the edge function error logs;
+- new signups in Memberstack.
+
+## 7. Known issues
+
+See `ROADMAP.md` and the Known Issues section of `CLAUDE.md`. Fix or note these before handover:
+
+- The site was last fully published on 8 November 2026, even though five members lapsed after that, so `publish-site` may not be running. Check its logs. The webhook calls it without waiting for the result, and an edge function can stop before an unawaited request finishes.
+- `CLAUDE.md` says the consistency check runs daily. Migration `034` changed it to weekly (Mondays).
