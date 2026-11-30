@@ -179,5 +179,5 @@ After a change to anything a member uses, also watch these for a week:
 
 See `ROADMAP.md` and the Known Issues section of `CLAUDE.md`. Fix or note these before handover:
 
-- The site was last fully published on 8 November 2026, even though five members lapsed after that, so `publish-site` may not be running. Check its logs. The webhook calls it without waiting for the result, and an edge function can stop before an unawaited request finishes.
+- `publish-site` works (fixed June to July 2026; a cancellation on 20 November 2026 removed the member's pages within seconds). To see when the site was last published, check each custom domain's publish time, or the timestamp in the live HTML. Webflow's site-level `lastPublished` doesn't move for custom-domain publishes. Callers don't wait for `publish-site`, and it returns 200 even if Webflow refuses, so confirm on the live site.
 - `CLAUDE.md` says the consistency check runs daily. Migration `034` changed it to weekly (Mondays).

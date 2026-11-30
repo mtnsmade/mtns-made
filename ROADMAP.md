@@ -112,14 +112,13 @@ The completion check at lines 1009–1018 is logically correct but occasionally 
 
 ---
 
-### R-006 — Webflow auto-publish after member/project changes
-**Priority:** Low
-**Effort:** Small (blocked on external action)
-**Affects:** `sync-member`, `memberstack-webhook` edge functions
+### R-006: Webflow auto-publish after member/project changes
+**Status:** Done (June to July 2026)
+**Affects:** `publish-site`, called by `memberstack-webhook`, `admin-tools`, `manage-opportunity`, `member-visibility-stocktake`
 
-Currently the Webflow API token is missing the `sites:write` scope. This means archived or deleted members remain visible on the live site until Hannah manually publishes. Adding the scope to the token would allow edge functions to trigger a publish automatically after archiving.
+`publish-site` publishes the four custom domains, using the `MTNSMADE_NEW_API` Supabase secret. Confirmed 27 July 2026 by the domain publish times, and 20 November 2026 by a real cancellation.
 
-**Blocked by:** Webflow API token needs to be regenerated with `sites:write` scope included.
+**Still open:** it returns 200 even if Webflow refuses the publish, callers don't wait for it, and a full publish also pushes unfinished Designer work live.
 
 ---
 
