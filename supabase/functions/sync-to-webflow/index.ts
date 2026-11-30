@@ -14,6 +14,7 @@ const WEBFLOW_MEMBERS_COLLECTION_ID = '64a938756620ae4bee88df34';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const MEMBERSTACK_API_KEY = Deno.env.get('MEMBERSTACK_API_KEY') || '';
+const ADMIN_EMAIL = Deno.env.get('ADMIN_EMAIL') || 'support@mtnsmade.com.au';
 
 // Site URL for building Webflow member URLs
 const SITE_URL = 'https://www.mtnsmade.com.au';
@@ -125,7 +126,7 @@ interface CategoryData {
   webflow_id: string;
 }
 
-import { sendEmail, FROM_HELLO } from '../_shared/gmail.ts';
+import { sendEmail, FROM_HELLO, FROM_SUPPORT } from '../_shared/gmail.ts';
 
 // Initialize Supabase client with service role key
 function getSupabaseClient() {
@@ -545,26 +546,217 @@ async function updateWebflowItem(webflowId: string, record: ProjectRecord): Prom
   await publishWebflowItem(webflowId);
 }
 
-// Hard delete item from Webflow CMS
-async function deleteWebflowItem(webflowId: string): Promise<void> {
-  const response = await fetch(
-    `${WEBFLOW_API_BASE}/collections/${WEBFLOW_PROJECTS_COLLECTION_ID}/items/${webflowId}`,
-    {
-      method: 'DELETE',
-      headers: {
-        'Authorization': `Bearer ${WEBFLOW_API_TOKEN}`,
-        'accept': 'application/json',
-      },
-    }
-  );
+// A project delete that Webflow refuses because other items link to it (409).
+// Seen 2026-11-30: a project set as a directory page's featured project could
+// not be deleted, so it stayed live while the member saw it as removed.
+interface WebflowReference {
+  id: string;
+  collectionId: string;
+  collectionName: string;
+  name: string;
+}
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    console.error('Webflow delete error:', response.status, errorText);
-    throw new Error(`Webflow API error: ${response.status} - ${errorText}`);
+class WebflowConflictError extends Error {
+  references: WebflowReference[];
+  constructor(message: string, references: WebflowReference[]) {
+    super(message);
+    this.references = references;
+  }
+}
+
+async function webflowRequest(method: string, path: string, body?: unknown): Promise<Response> {
+  return await fetch(`${WEBFLOW_API_BASE}${path}`, {
+    method,
+    headers: {
+      'Authorization': `Bearer ${WEBFLOW_API_TOKEN}`,
+      'Content-Type': 'application/json',
+      'accept': 'application/json',
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+// Throws unless the response is ok, or 404 when the item is already gone
+async function assertDeleted(response: Response): Promise<void> {
+  if (response.ok || response.status === 404) return;
+
+  const errorText = await response.text();
+  const message = `Webflow API error: ${response.status} - ${errorText}`;
+  if (response.status === 409) {
+    let references: WebflowReference[] = [];
+    try {
+      references = (JSON.parse(errorText).details || [])
+        .flatMap((d: { conflicts?: Array<{ type: string; ref: WebflowReference }> }) => d.conflicts || [])
+        .filter((c: { type: string }) => c.type === 'item_ref')
+        .map((c: { ref: WebflowReference }) => c.ref);
+    } catch {
+      // Unrecognised 409 body: no references to clear, the caller falls back to hiding
+    }
+    throw new WebflowConflictError(message, references);
+  }
+  throw new Error(message);
+}
+
+// Remove the published copy. Deleting the staged item alone leaves the live page
+// up until the next full publish. The per-item /live route 404s in some states,
+// so this uses the bulk one.
+async function unpublishProject(webflowId: string): Promise<void> {
+  await assertDeleted(await webflowRequest(
+    'DELETE',
+    `/collections/${WEBFLOW_PROJECTS_COLLECTION_ID}/items/live`,
+    { items: [{ id: webflowId }] },
+  ));
+}
+
+async function deleteWebflowItem(webflowId: string): Promise<void> {
+  await unpublishProject(webflowId);
+  await assertDeleted(await webflowRequest(
+    'DELETE',
+    `/collections/${WEBFLOW_PROJECTS_COLLECTION_ID}/items/${webflowId}`,
+  ));
+  console.log('Webflow item deleted:', webflowId);
+}
+
+// Clear the link to a project from an item that references it, then publish that
+// item. Refuses if the item has unpublished edits, so a delete never pushes
+// someone's unfinished work live.
+async function clearReference(ref: WebflowReference, webflowId: string): Promise<void> {
+  const path = `/collections/${ref.collectionId}/items/${ref.id}`;
+  const label = `${ref.collectionName} "${ref.name}"`;
+
+  const stagedResponse = await webflowRequest('GET', path);
+  if (!stagedResponse.ok) throw new Error(`Could not read ${label}: ${stagedResponse.status}`);
+  const staged = await stagedResponse.json();
+
+  const liveResponse = await webflowRequest('GET', `${path}/live`);
+  if (!liveResponse.ok && liveResponse.status !== 404) {
+    throw new Error(`Could not read live ${label}: ${liveResponse.status}`);
+  }
+  const live = liveResponse.ok ? await liveResponse.json() : null;
+
+  if (live) {
+    const keys = new Set([...Object.keys(staged.fieldData), ...Object.keys(live.fieldData)]);
+    const pending = [...keys].filter(
+      (k) => JSON.stringify(staged.fieldData[k] ?? null) !== JSON.stringify(live.fieldData[k] ?? null)
+    );
+    if (pending.length > 0) {
+      throw new Error(`${label} has unpublished edits (${pending.join(', ')})`);
+    }
   }
 
-  console.log('Webflow item deleted:', webflowId);
+  const fieldData: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(staged.fieldData)) {
+    if (value === webflowId) fieldData[key] = null;
+    else if (Array.isArray(value) && value.includes(webflowId)) {
+      fieldData[key] = value.filter((v) => v !== webflowId);
+    }
+  }
+  if (Object.keys(fieldData).length === 0) throw new Error(`No link to the project found on ${label}`);
+
+  const patchResponse = await webflowRequest('PATCH', path, { fieldData });
+  if (!patchResponse.ok) {
+    throw new Error(`Could not clear link on ${label}: ${patchResponse.status} - ${await patchResponse.text()}`);
+  }
+
+  if (live && !staged.isArchived && !staged.isDraft) {
+    const publishResponse = await webflowRequest(
+      'POST',
+      `/collections/${ref.collectionId}/items/publish`,
+      { itemIds: [ref.id] },
+    );
+    if (!publishResponse.ok) {
+      throw new Error(`Could not publish ${label}: ${publishResponse.status} - ${await publishResponse.text()}`);
+    }
+  }
+  console.log(`Cleared link to ${webflowId} from ${label}`);
+}
+
+// Tell staff about a project delete that needs attention. Never throws.
+async function alertProjectDelete(subject: string, lines: string[]): Promise<void> {
+  const text = lines.join('\n');
+  const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  try {
+    const result = await sendEmail({
+      to: ADMIN_EMAIL,
+      subject,
+      text,
+      html: escaped.replace(/\n/g, '<br>'),
+      from: FROM_SUPPORT,
+    });
+    if (!result.success) console.error('Project delete alert failed:', result.error);
+  } catch (error) {
+    console.error('Project delete alert error:', error);
+  }
+}
+
+// Remove a project a member has deleted, even when other items link to it.
+// 1. Delete it. 2. If Webflow refuses, clear the links it names and try again.
+// 3. If that fails too, hide it and alert staff.
+// Returns 'hidden' when the CMS item still exists but is off the live site.
+async function removeDeletedProject(webflowId: string, projectName: string): Promise<'deleted' | 'hidden'> {
+  try {
+    await deleteWebflowItem(webflowId);
+    return 'deleted';
+  } catch (error) {
+    if (!(error instanceof WebflowConflictError)) throw error;
+    console.warn('Webflow refused project delete:', error.message);
+
+    // This function can be called directly, so don't take the payload's word
+    // that the project is deleted before editing other pages.
+    const { data: active, error: lookupError } = await getSupabaseClient()
+      .from('projects')
+      .select('id')
+      .eq('webflow_id', webflowId)
+      .eq('is_deleted', false)
+      .limit(1);
+    if (lookupError) throw new Error(`Could not confirm project is deleted: ${lookupError.message}`);
+    if (active && active.length > 0) throw new Error('Project is not deleted in Supabase, links left alone');
+
+    const where = error.references.map((r) => `${r.collectionName}: ${r.name}`);
+    let reason = error.message;
+
+    if (error.references.length > 0) {
+      try {
+        for (const ref of error.references) await clearReference(ref, webflowId);
+        await deleteWebflowItem(webflowId);
+        await alertProjectDelete(`Featured project removed: ${projectName}`, [
+          `A member deleted "${projectName}", which was featured on:`,
+          ...where,
+          '',
+          'It has been removed and those features are now empty. Choose a replacement in Webflow.',
+        ]);
+        return 'deleted';
+      } catch (retryError) {
+        reason = retryError instanceof Error ? retryError.message : String(retryError);
+        console.error('Project delete retry failed:', reason);
+      }
+    }
+
+    let hidden = false;
+    try {
+      const archiveResponse = await webflowRequest(
+        'PATCH',
+        `/collections/${WEBFLOW_PROJECTS_COLLECTION_ID}/items/${webflowId}`,
+        { isArchived: true, fieldData: {} },
+      );
+      if (!archiveResponse.ok) console.error('Archive failed:', archiveResponse.status, await archiveResponse.text());
+      await unpublishProject(webflowId);
+      hidden = true;
+    } catch (hideError) {
+      console.error('Could not hide project:', hideError);
+    }
+
+    await alertProjectDelete(`Project needs removing by hand: ${projectName}`, [
+      `A member deleted "${projectName}" but Webflow would not delete it.`,
+      hidden ? 'It is hidden from the live site.' : 'It may STILL BE LIVE.',
+      `Webflow item: ${webflowId}`,
+      ...(where.length > 0 ? ['Linked from:', ...where] : []),
+      `Reason: ${reason}`,
+    ]);
+
+    if (!hidden) throw new Error(`Project delete failed: ${reason}`);
+    return 'hidden';
+  }
 }
 
 // Update member reference on all existing projects for a member
@@ -1726,10 +1918,12 @@ serve(async (req: Request) => {
         // If project is being soft-deleted
         if (record.is_deleted && record.webflow_id) {
           // Delete from Webflow
-          await deleteWebflowItem(record.webflow_id);
+          const outcome = await removeDeletedProject(record.webflow_id, record.name);
 
-          // Delete images from storage
-          await deleteProjectImages(record.memberstack_id, record.id);
+          // Delete images from storage (kept while a hidden Webflow item still needs a person)
+          if (outcome === 'deleted') {
+            await deleteProjectImages(record.memberstack_id, record.id);
+          }
 
           // Republish the member's profile page so deleted project disappears immediately
           const memberWebflowId = await getMemberWebflowId(record.memberstack_id);
@@ -1767,7 +1961,7 @@ serve(async (req: Request) => {
       case 'DELETE': {
         // Hard delete - delete from Webflow and storage
         if (oldRecord?.webflow_id) {
-          await deleteWebflowItem(oldRecord.webflow_id);
+          await removeDeletedProject(oldRecord.webflow_id, oldRecord.name);
         }
 
         // Delete images from storage
