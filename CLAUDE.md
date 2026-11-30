@@ -16,7 +16,7 @@ All API keys and tokens are in `cred.env` (gitignored). **Always read this file 
 ```
 Contains: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WEBFLOW_API_TOKEN`, `WEBFLOW_*_COLLECTION_ID`, `WEBFLOW_SITE_ID`, `MAILCHIMP_*`.
 Anthropic API key is in `scripts/populate-subdirectories/.env` — model must be from the Claude 4 series (key has no access to Claude 3).
-Supabase Management API personal access token is in macOS keychain (`security find-generic-password -s "Supabase CLI" -w | sed 's/go-keyring-base64://' | base64 -d`).
+Supabase CLI and Management API token is `SUPABASE_ACCESS_TOKEN` in `cred.env`. Load it before any `supabase` command. Don't run `supabase login` or use the macOS keychain login: that is one login for the whole Mac and belongs to another project (Crofter).
 
 ## Key Files
 - `supabase/functions/memberstack-webhook/index.ts` - Member lifecycle events
