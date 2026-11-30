@@ -15,3 +15,9 @@ sensitive/
 
 # Security working files (rollback SQL, test notes): never commit (repo is public)
 security-private/
+
+# MAST transition plan (kept local by choice; repo is public)
+docs/mast-transition-plan.md
+
+# Two-agent coordination state: local only (repo is public)
+.coordination/
