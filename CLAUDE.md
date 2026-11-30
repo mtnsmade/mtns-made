@@ -49,13 +49,12 @@ Key open items:
 - **R-003** — Workflow CRUD analysis (`"run the workflow CRUD analysis"`)
 - **R-004** — Mailchimp member lifecycle sequences
 - **R-005** — Intermittent `profile_complete` evaluation bug
-- **R-006** — Webflow auto-publish (blocked on API token scope)
 
 ---
 
 ## Known Issues
-- Webflow API token missing `sites:write` scope (can't auto-publish after archiving)
-- Archived members require manual site publish to disappear from live site
+- Auto-publish works: `publish-site` uses its own Supabase secret (`MTNSMADE_NEW_API`), and was fixed June to July 2026. The `WEBFLOW_API_TOKEN` in `cred.env` still lacks `sites:write`, so a 403 from that token says nothing about `publish-site`. Check custom domain publish times, not the site-level `lastPublished`.
+- `publish-site` publishes the whole site, including unfinished Designer work, and returns 200 even if Webflow refuses
 
 ## Bugs Fixed (March 2026)
 
