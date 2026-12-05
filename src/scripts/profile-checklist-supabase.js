@@ -227,11 +227,25 @@
         .eq('member_id', member.id);
 
       // Check project count
-      const { count: projectCount } = await supabase
-        .from('projects')
-        .select('*', { count: 'exact', head: true })
-        .eq('memberstack_id', memberstackId)
-        .eq('is_deleted', false);
+      // The member's own projects come from a verified function, not a table read.
+      let projectCount = 0;
+      try {
+        const ms = window.$memberstackDom;
+        const token = (ms && typeof ms.getMemberCookie === 'function' ? await ms.getMemberCookie() : '') || '';
+        const res = await fetch(`${SUPABASE_URL}/functions/v1/member-projects`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+            'apikey': SUPABASE_ANON_KEY,
+            'X-Member-Token': token
+          },
+          body: JSON.stringify({ action: 'list' })
+        });
+        if (res.ok) projectCount = ((await res.json()).projects || []).length;
+      } catch (err) {
+        console.warn('Could not count projects:', err);
+      }
 
       return {
         ...member,
