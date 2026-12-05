@@ -12,6 +12,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { verifyStaff, authErrorResponse } from '../_shared/auth.ts';
+import { slugBase } from '../_shared/owner.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -36,6 +37,67 @@ function idList(value: unknown): string[] {
 
 function oneId(value: unknown): string {
   return typeof value === 'string' && value.length > 0 && value.length < 100 ? value : '';
+}
+
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SCREENSHOT_BUCKET = 'support-screenshots';
+const SCREENSHOT_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'heic', 'heif']);
+const TASK_STATUSES = new Set(['not_started', 'in_progress', 'feedback_needed', 'complete', 'stalled']);
+const OPPORTUNITY_TYPES = new Set(['job', 'commission', 'collaboration', 'call-for-entries', 'residency', 'volunteer']);
+
+function uuidOrEmpty(value: unknown): string {
+  return typeof value === 'string' && UUID_RE.test(value) ? value.toLowerCase() : '';
+}
+
+function str(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null;
+  const v = value.trim().slice(0, max);
+  return v || null;
+}
+
+/** Fields staff may set on a support task (never id, source or timestamps). */
+function taskFields(input: unknown, partial: boolean): Record<string, unknown> {
+  const f = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  const textFields: [string, number][] = [
+    ['category', 100], ['title', 300], ['description', 10000], ['notes', 10000],
+    ['member_note', 10000], ['member_name', 200], ['member_profile_url', 500],
+  ];
+  for (const [k, max] of textFields) if (!partial || k in f) out[k] = str(f[k], max);
+  if (!partial || 'status' in f) {
+    const status = typeof f.status === 'string' ? f.status : 'not_started';
+    if (!TASK_STATUSES.has(status)) throw new Error('invalid status');
+    out.status = status;
+  }
+  if (!partial || 'hours' in f) {
+    const hours = f.hours === null || f.hours === '' || f.hours === undefined ? null : Number(f.hours);
+    if (hours !== null && (!Number.isFinite(hours) || hours < 0 || hours > 1000)) throw new Error('invalid hours');
+    out.hours = hours;
+  }
+  if (!partial || 'member_id' in f) out.member_id = uuidOrEmpty(f.member_id) || null;
+  return out;
+}
+
+/** Screenshots live in a private bucket: turn a stored address into a short-lived signed one. */
+// deno-lint-ignore no-explicit-any
+async function signScreenshot(supabase: any, stored: string | null): Promise<string | null> {
+  if (!stored) return null;
+  const marker = `/${SCREENSHOT_BUCKET}/`;
+  const at = stored.indexOf(marker);
+  const path = at >= 0 ? stored.slice(at + marker.length) : stored;
+  const { data } = await supabase.storage.from(SCREENSHOT_BUCKET).createSignedUrl(path, 3600);
+  return data?.signedUrl || null;
+}
+
+// deno-lint-ignore no-explicit-any
+async function withSignedComments(supabase: any, tasks: any[]): Promise<any[]> {
+  for (const t of tasks) {
+    for (const c of t.support_task_comments || []) {
+      if (c.image_url) c.image_url = await signScreenshot(supabase, c.image_url);
+    }
+  }
+  return tasks;
 }
 
 serve(async (req) => {
@@ -176,6 +238,196 @@ serve(async (req) => {
           })
           .eq('id', id);
         return done({ ok: true }, error);
+      }
+
+      // ---- Events, opportunities, projects and activity (read) ----
+      case 'events-recent': {
+        const cols = 'id, name, slug, memberstack_id, member_contact_email, is_draft, is_archived, webflow_id, created_at';
+        const [pending, published] = await Promise.all([
+          supabase.from('events').select(cols).eq('is_draft', true).order('created_at', { ascending: false }).limit(50),
+          supabase.from('events').select(cols).eq('is_draft', false).order('created_at', { ascending: false }).limit(50),
+        ]);
+        if (pending.error) throw pending.error;
+        if (published.error) throw published.error;
+        return json({ data: [...(pending.data || []), ...(published.data || [])] });
+      }
+
+      case 'events-stats': {
+        const { data, error } = await supabase.from('events').select('id, is_draft, is_archived, webflow_id');
+        return done(data, error);
+      }
+
+      case 'event-get': {
+        const id = uuidOrEmpty(body.id);
+        if (!id) return json({ error: 'id required' }, 400);
+        const { data, error } = await supabase.from('events').select('*').eq('id', id).maybeSingle();
+        return done(data, error);
+      }
+
+      case 'opportunities-recent': {
+        const cols = 'id, name, slug, memberstack_id, member_contact_email, opportunity_type, is_draft, is_archived, webflow_id, created_at';
+        const [pending, published] = await Promise.all([
+          supabase.from('opportunities').select(cols).eq('is_draft', true).order('created_at', { ascending: false }).limit(50),
+          supabase.from('opportunities').select(cols).eq('is_draft', false).order('created_at', { ascending: false }).limit(50),
+        ]);
+        if (pending.error) throw pending.error;
+        if (published.error) throw published.error;
+        return json({ data: [...(pending.data || []), ...(published.data || [])] });
+      }
+
+      case 'opportunities-stats': {
+        const { data, error } = await supabase.from('opportunities').select('id, is_draft, is_archived');
+        return done(data, error);
+      }
+
+      case 'opportunity-get': {
+        const id = uuidOrEmpty(body.id);
+        if (!id) return json({ error: 'id required' }, 400);
+        const { data, error } = await supabase.from('opportunities').select('*').eq('id', id).maybeSingle();
+        return done(data, error);
+      }
+
+      case 'opportunity-create': {
+        // Staff-created listing: a draft, published through manage-opportunity afterwards.
+        const f = (body.fields && typeof body.fields === 'object' ? body.fields : {}) as Record<string, unknown>;
+        const name = str(f.name, 200);
+        if (!name) return json({ error: 'name required' }, 400);
+        const type = str(f.opportunity_type, 50);
+        if (type && !OPPORTUNITY_TYPES.has(type)) return json({ error: 'invalid type' }, 400);
+        const closing = str(f.closing_date, 20);
+        if (closing && !/^\d{4}-\d{2}-\d{2}$/.test(closing)) return json({ error: 'invalid closing date' }, 400);
+        const base = slugBase(name);
+        const { data: similar } = await supabase.from('opportunities').select('slug').or(`slug.eq.${base},slug.like.${base}-%`);
+        const taken = new Set((similar || []).map((r: { slug: string }) => r.slug));
+        let slug = base;
+        for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
+        const { data, error } = await supabase
+          .from('opportunities')
+          .insert({
+            name,
+            slug,
+            opportunity_type: type,
+            organization: str(f.organization, 200),
+            contact_name: str(f.contact_name, 200),
+            member_contact_email: str(f.member_contact_email, 200),
+            description: str(f.description, 10000),
+            criteria: str(f.criteria, 5000),
+            opportunity_url: str(f.opportunity_url, 2000),
+            closing_date: closing,
+            is_draft: true,
+            is_archived: false,
+          })
+          .select('id')
+          .single();
+        return done(data, error);
+      }
+
+      case 'projects-recent': {
+        const { data, error } = await supabase
+          .from('projects')
+          .select('id, name, slug, member_id, webflow_id, is_draft, is_deleted, created_at, updated_at')
+          .eq('is_deleted', false)
+          .order('updated_at', { ascending: false })
+          .limit(15);
+        return done(data, error);
+      }
+
+      case 'activity-recent': {
+        const { data, error } = await supabase
+          .from('activity_log')
+          .select('id, member_id, memberstack_id, activity_type, description, entity_type, entity_id, entity_name, member_webflow_url, entity_webflow_url, created_at')
+          .order('created_at', { ascending: false })
+          .limit(50);
+        return done(data, error);
+      }
+
+      // ---- Support tasks, comments, screenshots, SOPs ----
+      case 'support-tasks-list': {
+        const { data, error } = await supabase
+          .from('support_tasks')
+          .select('*, support_task_comments(*)')
+          .order('created_at', { ascending: false });
+        if (error) throw error;
+        return json({ data: await withSignedComments(supabase, data || []) });
+      }
+
+      case 'support-task-get': {
+        const id = uuidOrEmpty(body.id);
+        if (!id) return json({ error: 'id required' }, 400);
+        const { data, error } = await supabase
+          .from('support_tasks')
+          .select('*, support_task_comments(*)')
+          .eq('id', id)
+          .maybeSingle();
+        if (error) throw error;
+        return json({ data: data ? (await withSignedComments(supabase, [data]))[0] : null });
+      }
+
+      case 'support-task-create': {
+        let fields;
+        try { fields = taskFields(body.fields, false); } catch (e) { return json({ error: (e as Error).message }, 400); }
+        if (!fields.title) return json({ error: 'title required' }, 400);
+        const { data, error } = await supabase.from('support_tasks').insert(fields).select().single();
+        return done(data, error);
+      }
+
+      case 'support-task-update': {
+        const id = uuidOrEmpty(body.id);
+        if (!id) return json({ error: 'id required' }, 400);
+        let fields;
+        try { fields = taskFields(body.fields, true); } catch (e) { return json({ error: (e as Error).message }, 400); }
+        const { error } = await supabase
+          .from('support_tasks')
+          .update({ ...fields, updated_at: new Date().toISOString() })
+          .eq('id', id);
+        return done({ ok: true }, error);
+      }
+
+      case 'support-task-delete': {
+        const id = uuidOrEmpty(body.id);
+        if (!id) return json({ error: 'id required' }, 400);
+        const { error: commentError } = await supabase.from('support_task_comments').delete().eq('task_id', id);
+        if (commentError) throw commentError;
+        const { error } = await supabase.from('support_tasks').delete().eq('id', id);
+        return done({ ok: true }, error);
+      }
+
+      case 'support-comment-add': {
+        const taskId = uuidOrEmpty(body.task_id);
+        const text = str(body.body, 10000);
+        if (!taskId || !text) return json({ error: 'task and text required' }, 400);
+        // An attached screenshot must be one this function signed for the task.
+        let imagePath: string | null = null;
+        if (typeof body.image_path === 'string' && body.image_path) {
+          if (!body.image_path.startsWith(`${taskId}/`) || body.image_path.includes('..')) return json({ error: 'invalid image' }, 400);
+          imagePath = body.image_path;
+        }
+        const { error } = await supabase.from('support_task_comments').insert({
+          task_id: taskId,
+          author: 'Racket',
+          body: text,
+          image_url: imagePath ? `${SUPABASE_URL}/storage/v1/object/${SCREENSHOT_BUCKET}/${imagePath}` : null,
+        });
+        return done({ ok: true }, error);
+      }
+
+      case 'support-screenshot-sign': {
+        const taskId = uuidOrEmpty(body.task_id);
+        const ext = typeof body.ext === 'string' ? body.ext.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+        if (!taskId || !SCREENSHOT_EXT.has(ext)) return json({ error: 'task and image type required' }, 400);
+        const path = `${taskId}/${Date.now()}.${ext}`;
+        const { data, error } = await supabase.storage.from(SCREENSHOT_BUCKET).createSignedUploadUrl(path);
+        if (error || !data) throw error || new Error('could not sign');
+        return json({ data: { path: data.path, token: data.token } });
+      }
+
+      case 'sops-list': {
+        const { data, error } = await supabase
+          .from('sops')
+          .select('*')
+          .order('category', { ascending: true })
+          .order('title', { ascending: true });
+        return done(data, error);
       }
 
       default:

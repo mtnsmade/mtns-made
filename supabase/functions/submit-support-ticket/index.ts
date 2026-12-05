@@ -17,6 +17,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { sendEmail, FROM_SUPPORT } from '../_shared/gmail.ts';
+import { verifyMember, authErrorResponse } from '../_shared/auth.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -28,7 +29,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey, x-client-info',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey, x-client-info, x-member-token',
 };
 
 interface MemberRow {
@@ -64,7 +65,22 @@ serve(async (req) => {
   }
 
   try {
+    // The caller must be a logged-in member. Who they are comes from the
+    // verified login; a memberstackId, name or email in the body is ignored.
+    let caller;
+    try {
+      caller = await verifyMember(req);
+    } catch (err) {
+      const denied = authErrorResponse(err, corsHeaders);
+      if (denied) return denied;
+      throw err;
+    }
     const body = await req.json();
+    body.memberstackId = caller.id;
+    body.memberEmail = caller.email || null;
+    const callerFirst = caller.customFields?.['first-name'];
+    const callerLast = caller.customFields?.['last-name'];
+    body.memberName = [callerFirst, callerLast].filter((v) => typeof v === 'string' && v).join(' ') || caller.email || null;
 
     if (body.mode === 'list') {
       const { memberstackId } = body;
@@ -98,7 +114,9 @@ serve(async (req) => {
     }
 
     // mode: 'create' (default)
-    const { memberstackId, memberName, memberEmail, title, description } = body;
+    const { memberstackId, memberName, memberEmail } = body;
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 300) : '';
+    const description = typeof body.description === 'string' ? body.description.trim().slice(0, 10000) : '';
 
     if (!memberstackId || !title || !description) {
       return new Response(

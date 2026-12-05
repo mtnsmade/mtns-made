@@ -28,6 +28,14 @@ interface ContactFormData {
   memberName: string;
 }
 
+function esc(v: unknown): string {
+  return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+const EMAIL_RE = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
+const MAX_PER_SENDER_PER_HOUR = 3;
+const MAX_PER_MEMBER_PER_HOUR = 20;
+
 function getSupabaseClient() {
   return createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 }
@@ -37,7 +45,7 @@ async function getMember(memberstackId: string) {
 
   const { data, error } = await supabase
     .from('members')
-    .select('id, email, name, first_name')
+    .select('id, email, name, first_name, subscription_status, profile_complete, is_deleted')
     .eq('memberstack_id', memberstackId)
     .single();
 
@@ -95,16 +103,16 @@ async function sendNotificationEmail(
 
       <div style="padding: 30px; background: #f9f9f9;">
         <p style="margin: 0 0 20px 0; color: #333;">
-          Hi ${memberName},
+          Hi ${esc(memberName)},
         </p>
 
         <p style="margin: 0 0 20px 0; color: #333;">
-          You've received a new enquiry through your MTNS MADE profile from <strong>${senderName}</strong>:
+          You've received a new enquiry through your MTNS MADE profile from <strong>${esc(senderName)}</strong>:
         </p>
 
         <div style="background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 20px; margin-bottom: 20px;">
           <p style="margin: 0; color: #333;">
-            <strong>Subject:</strong> ${subject}
+            <strong>Subject:</strong> ${esc(subject)}
           </p>
         </div>
 
@@ -182,7 +190,44 @@ serve(async (req: Request) => {
       );
     }
 
+    // Basic checks on what a visitor can send
+    const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    data.senderName = clean(data.senderName, 100);
+    data.senderEmail = clean(data.senderEmail, 200);
+    data.senderPhone = clean(data.senderPhone, 40);
+    data.subject = clean(data.subject, 200).replace(/[\r\n]+/g, ' ');
+    data.message = clean(data.message, 5000);
+    data.memberstackId = clean(data.memberstackId, 100);
+    if (!data.senderName || !data.subject || !data.message || !EMAIL_RE.test(data.senderEmail)) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Please check the form and try again' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const member = await getMember(data.memberstackId);
+    // Only a published member can be contacted: active, profile complete, not deleted.
+    if (member && (member.subscription_status !== 'active' || member.profile_complete !== true || member.is_deleted === true)) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Member not found' }),
+        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+    if (member) {
+      // Simple rate limit from the messages already stored
+      const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+      const db = getSupabaseClient();
+      const [{ count: fromSender }, { count: toMember }] = await Promise.all([
+        db.from('messages').select('id', { count: 'exact', head: true }).ilike('sender_email', data.senderEmail).gte('created_at', since),
+        db.from('messages').select('id', { count: 'exact', head: true }).eq('member_id', member.id).gte('created_at', since),
+      ]);
+      if ((fromSender ?? 0) >= MAX_PER_SENDER_PER_HOUR || (toMember ?? 0) >= MAX_PER_MEMBER_PER_HOUR) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Too many messages. Please try again later.' }),
+          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    }
     if (!member) {
       return new Response(
         JSON.stringify({ success: false, error: 'Member not found' }),
