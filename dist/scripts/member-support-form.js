@@ -1,4 +1,4 @@
-(function(){const p="https://epszwomtxkpjegbjbixr.supabase.co",n="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVwc3p3b210eGtwamVnYmpiaXhyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzAzMTE5MzUsImV4cCI6MjA4NTg4NzkzNX0.TJPI5NQmWHR6F5eGVZH26Mzj601RDp5bgcpYZFVymwQ";let i=null;const h=`
+(function(){const p="https://epszwomtxkpjegbjbixr.supabase.co",n="sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH";let i=null;const h=`
     .support-form-section {
       font-family: inherit;
     }
