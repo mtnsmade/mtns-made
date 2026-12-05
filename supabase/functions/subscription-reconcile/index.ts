@@ -235,7 +235,7 @@ async function logActivity(memberstackId: string, activityType: string): Promise
   try {
     await fetch(`${SUPABASE_URL}/functions/v1/log-activity`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-internal-secret': Deno.env.get('INTERNAL_FN_SECRET') || '' },
       body: JSON.stringify({
         memberstack_id: memberstackId,
         activity_type: activityType,

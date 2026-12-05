@@ -4,6 +4,7 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { isInternalCall, verifyMember, authErrorResponse } from '../_shared/auth.ts';
 
 // Environment variables (set in Supabase Dashboard → Edge Functions → Secrets)
 const WEBFLOW_API_TOKEN = Deno.env.get('WEBFLOW_API_TOKEN') || '';
@@ -1823,7 +1824,7 @@ serve(async (req: Request) => {
       headers: {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey, x-client-info, x-member-token, x-internal-secret',
       },
     });
   }
@@ -1839,6 +1840,43 @@ serve(async (req: Request) => {
 
     const payload: WebhookPayload = await req.json();
     console.log('Received webhook:', payload.type, payload.table);
+
+    // Database triggers and other functions send the internal secret (or the
+    // service key) and are trusted. A browser must send a verified member login,
+    // and may only ask for its own member record to be pushed to Webflow: the
+    // record is read from the database here, never taken from the request.
+    if (!isInternalCall(req)) {
+      let member;
+      try {
+        member = await verifyMember(req);
+      } catch (err) {
+        const denied = authErrorResponse(err, {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey, x-client-info, x-member-token, x-internal-secret',
+        });
+        if (denied) return denied;
+        throw err;
+      }
+      if (payload.table !== 'members' || payload.type !== 'UPDATE') {
+        return new Response(JSON.stringify({ error: 'not allowed' }), {
+          status: 403,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        });
+      }
+      const { data: ownRow, error: ownError } = await getSupabaseClient()
+        .from('members')
+        .select('*')
+        .eq('memberstack_id', member.id)
+        .maybeSingle();
+      if (ownError || !ownRow) {
+        return new Response(JSON.stringify({ error: 'member not found' }), {
+          status: 404,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        });
+      }
+      payload.record = ownRow as MemberRecord;
+      payload.old_record = null;
+    }
 
     // Handle members table
     if (payload.table === 'members') {

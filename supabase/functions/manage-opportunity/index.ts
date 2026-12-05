@@ -9,6 +9,8 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { verifyMember, isStaffMember, isInternalCall, authErrorResponse } from '../_shared/auth.ts';
+import { handleMemberOpportunity } from '../_shared/member-items.ts';
+import { BadRequest, jsonResponse } from '../_shared/owner.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { sendEmail, FROM_HELLO } from '../_shared/gmail.ts';
 
@@ -21,7 +23,7 @@ const SITE_URL = 'https://www.mtnsmade.com.au';
 
 interface ManageOpportunityRequest {
   opportunityId: string;
-  action: 'approve' | 'reject';
+  action: 'approve' | 'reject' | string;
   rejectionReason?: string;
 }
 
@@ -441,6 +443,45 @@ serve(async (req) => {
 
   try {
     const body: ManageOpportunityRequest = await req.json();
+
+    // A member managing their own opportunities: list, save (create or update)
+    // and delete. The caller must be a verified member; every query is scoped
+    // to their own id.
+    if (typeof body.action === 'string' && body.action.startsWith('member-')) {
+      let member;
+      try {
+        member = await verifyMember(req);
+      } catch (err) {
+        const denied = authErrorResponse(err, corsHeaders);
+        if (denied) return denied;
+        throw err;
+      }
+      try {
+        return await handleMemberOpportunity(
+          getSupabaseClient(),
+          member,
+          body as unknown as Record<string, unknown>,
+          async (opp) => {
+            // Same clean-up as a rejection: take the published item off the live site.
+            try {
+              await fetch(
+                `https://api.webflow.com/v2/collections/${WEBFLOW_OPPORTUNITIES_COLLECTION_ID}/items/${opp.webflow_id}`,
+                { method: 'DELETE', headers: { 'Authorization': `Bearer ${WEBFLOW_API_TOKEN}` } }
+              );
+            } catch (err) {
+              console.warn('Webflow delete on member delete failed (non-fatal):', err);
+            }
+            fetch(`${SUPABASE_URL}/functions/v1/publish-site`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` },
+            }).catch(err => console.warn('publish-site error (non-fatal):', err));
+          },
+        );
+      } catch (err) {
+        if (err instanceof BadRequest) return jsonResponse({ success: false, error: err.message }, 400);
+        throw err;
+      }
+    }
 
     if (!body.opportunityId || !body.action) {
       return new Response(

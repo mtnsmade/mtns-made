@@ -5,6 +5,7 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { isInternalCall, verifyMember, authErrorResponse } from '../_shared/auth.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -74,7 +75,7 @@ function getEntityWebflowUrl(entityType: string | null, slug: string | null): st
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey, x-client-info',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey, x-client-info, x-member-token, x-internal-secret',
 };
 
 serve(async (req) => {
@@ -92,6 +93,30 @@ serve(async (req) => {
 
   try {
     const body: ActivityRequest = await req.json();
+
+    // Other functions (internal secret) may record any activity. A browser must
+    // send a verified member login and can only record that member's own
+    // sign-up or profile update; the id in the body is replaced by the verified one.
+    if (!isInternalCall(req)) {
+      let member;
+      try {
+        member = await verifyMember(req);
+      } catch (err) {
+        const denied = authErrorResponse(err, corsHeaders);
+        if (denied) return denied;
+        throw err;
+      }
+      if (body.activity_type !== 'member_signup' && body.activity_type !== 'profile_update') {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Not allowed' }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      body.memberstack_id = member.id;
+      body.entity_type = null;
+      body.entity_id = undefined;
+      body.entity_name = undefined;
+    }
 
     // Validate required fields
     if (!body.memberstack_id || !body.activity_type) {
