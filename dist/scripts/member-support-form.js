@@ -1,4 +1,4 @@
-(function(){const p="https://epszwomtxkpjegbjbixr.supabase.co",n="sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH";let i=null;const h=`
+(function(){const a="https://epszwomtxkpjegbjbixr.supabase.co",n="sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH";let i=null;const k=`
     .support-form-section {
       font-family: inherit;
     }
@@ -177,7 +177,7 @@
       margin: 0 0 8px 0;
       padding-left: 20px;
     }
-  `,k={not_started:"Not Started",in_progress:"In Progress",feedback_needed:"Feedback Needed",complete:"Complete",stalled:"Stalled"};function v(){if(!document.getElementById("support-form-styles")){const t=document.createElement("style");t.id="support-form-styles",t.textContent=h,document.head.appendChild(t)}}function a(t){if(!t)return"";const e=document.createElement("div");return e.textContent=t,e.innerHTML}async function u(){const t=document.getElementById("support-form-root");if(!t){console.log("Support form container not found");return}v();const e=window.$memberstackDom;if(!e){t.innerHTML="<p>Please log in to submit a support ticket.</p>";return}const{data:o}=await e.getCurrentMember();if(!o){t.innerHTML="<p>Please log in to submit a support ticket.</p>";return}i=o,w(t),await c(),q()}function w(t){t.innerHTML=`
+  `,w={not_started:"Not Started",in_progress:"In Progress",feedback_needed:"Feedback Needed",complete:"Complete",stalled:"Stalled"};function v(){if(!document.getElementById("support-form-styles")){const t=document.createElement("style");t.id="support-form-styles",t.textContent=k,document.head.appendChild(t)}}function p(t){if(!t)return"";const e=document.createElement("div");return e.textContent=t,e.innerHTML}async function u(){const t=document.getElementById("support-form-root");if(!t){console.log("Support form container not found");return}v();const e=window.$memberstackDom;if(!e){t.innerHTML="<p>Please log in to submit a support ticket.</p>";return}const{data:o}=await e.getCurrentMember();if(!o){t.innerHTML="<p>Please log in to submit a support ticket.</p>";return}i=o,q(t),await c(),E()}function q(t){t.innerHTML=`
       <div class="support-form-section">
        <div class="support-layout" id="support-layout">
         <div class="support-col-main">
@@ -197,22 +197,22 @@
         <div class="support-col-faq" id="support-faq-container"></div>
        </div>
       </div>
-    `,document.getElementById("support-form").addEventListener("submit",async e=>{e.preventDefault(),await I(t)})}async function I(t){var l,f,g,b;const e=document.getElementById("support-title"),o=document.getElementById("support-description"),s=document.getElementById("support-submit-btn"),r=document.getElementById("support-form-message"),d=e.value.trim(),m=o.value.trim();if(!(!d||!m)){s.disabled=!0,s.textContent="Submitting...",r.innerHTML="";try{const x=await(await fetch(`${p}/functions/v1/submit-support-ticket`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${n}`,apikey:n},body:JSON.stringify({mode:"create",memberstackId:i.id,memberName:[(l=i.customFields)==null?void 0:l["first-name"],(f=i.customFields)==null?void 0:f["last-name"]].filter(Boolean).join(" ")||((g=i.auth)==null?void 0:g.email)||"",memberEmail:((b=i.auth)==null?void 0:b.email)||"",title:d,description:m})})).json();if(!x.success)throw new Error(x.error||"Failed to submit ticket");r.innerHTML=`<div class="support-form-message success">Your ticket has been submitted. We'll be in touch soon.</div>`,e.value="",o.value="",await c(t)}catch(y){console.error("Error submitting support ticket:",y),r.innerHTML='<div class="support-form-message error">Something went wrong submitting your ticket. Please try again.</div>'}finally{s.disabled=!1,s.textContent="Submit Ticket"}}}async function c(t){const e=document.getElementById("support-tickets-container");if(e)try{const s=await(await fetch(`${p}/functions/v1/submit-support-ticket`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${n}`,apikey:n},body:JSON.stringify({mode:"list",memberstackId:i.id})})).json();if(!s.success)throw new Error(s.error||"Failed to load tickets");z(e,s.tickets||[])}catch(o){console.error("Error loading support tickets:",o),e.innerHTML='<p class="support-tickets-empty">Error loading your tickets.</p>'}}async function q(){const t=document.getElementById("support-faq-container");if(t)try{const o=await(await fetch(`${p}/functions/v1/get-member-faqs`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${n}`,apikey:n},body:"{}"})).json();if(!o.success||!o.faqs||o.faqs.length===0)return;const s=document.getElementById("support-layout");s&&s.classList.add("has-faq"),t.innerHTML=`
+    `,document.getElementById("support-form").addEventListener("submit",async e=>{e.preventDefault(),await T(t)})}async function T(t){var l,f,b,g,x;const e=document.getElementById("support-title"),o=document.getElementById("support-description"),r=document.getElementById("support-submit-btn"),s=document.getElementById("support-form-message"),d=e.value.trim(),m=o.value.trim();if(!(!d||!m)){r.disabled=!0,r.textContent="Submitting...",s.innerHTML="";try{const h=await(await fetch(`${a}/functions/v1/submit-support-ticket`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${n}`,apikey:n,"X-Member-Token":(typeof((l=window.$memberstackDom)==null?void 0:l.getMemberCookie)=="function"?await window.$memberstackDom.getMemberCookie():"")||""},body:JSON.stringify({mode:"create",memberstackId:i.id,memberName:[(f=i.customFields)==null?void 0:f["first-name"],(b=i.customFields)==null?void 0:b["last-name"]].filter(Boolean).join(" ")||((g=i.auth)==null?void 0:g.email)||"",memberEmail:((x=i.auth)==null?void 0:x.email)||"",title:d,description:m})})).json();if(!h.success)throw new Error(h.error||"Failed to submit ticket");s.innerHTML=`<div class="support-form-message success">Your ticket has been submitted. We'll be in touch soon.</div>`,e.value="",o.value="",await c(t)}catch(y){console.error("Error submitting support ticket:",y),s.innerHTML='<div class="support-form-message error">Something went wrong submitting your ticket. Please try again.</div>'}finally{r.disabled=!1,r.textContent="Submit Ticket"}}}async function c(t){var o;const e=document.getElementById("support-tickets-container");if(e)try{const s=await(await fetch(`${a}/functions/v1/submit-support-ticket`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${n}`,apikey:n,"X-Member-Token":(typeof((o=window.$memberstackDom)==null?void 0:o.getMemberCookie)=="function"?await window.$memberstackDom.getMemberCookie():"")||""},body:JSON.stringify({mode:"list",memberstackId:i.id})})).json();if(!s.success)throw new Error(s.error||"Failed to load tickets");S(e,s.tickets||[])}catch(r){console.error("Error loading support tickets:",r),e.innerHTML='<p class="support-tickets-empty">Error loading your tickets.</p>'}}async function E(){const t=document.getElementById("support-faq-container");if(t)try{const o=await(await fetch(`${a}/functions/v1/get-member-faqs`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${n}`,apikey:n},body:"{}"})).json();if(!o.success||!o.faqs||o.faqs.length===0)return;const r=document.getElementById("support-layout");r&&r.classList.add("has-faq"),t.innerHTML=`
         <div class="support-faq">
           <div class="support-faq-title">Member FAQs</div>
-          ${o.faqs.map(r=>`
+          ${o.faqs.map(s=>`
             <details>
-              <summary>${a(r.question)}</summary>
-              <div class="support-faq-answer">${r.answer}</div>
+              <summary>${p(s.question)}</summary>
+              <div class="support-faq-answer">${s.answer}</div>
             </details>
           `).join("")}
         </div>
-      `}catch(e){console.error("Error loading member FAQs:",e)}}function z(t,e){if(e.length===0){t.innerHTML=`<p class="support-tickets-empty">You haven't submitted any support tickets yet.</p>`;return}t.innerHTML=e.map(o=>{const s=new Date(o.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"}),r=k[o.status]||o.status;return`
+      `}catch(e){console.error("Error loading member FAQs:",e)}}function S(t,e){if(e.length===0){t.innerHTML=`<p class="support-tickets-empty">You haven't submitted any support tickets yet.</p>`;return}t.innerHTML=e.map(o=>{const r=new Date(o.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"}),s=w[o.status]||o.status;return`
         <div class="support-ticket-item">
           <div class="support-ticket-header">
-            <p class="support-ticket-title">${a(o.title)}</p>
-            <span class="support-ticket-status">${a(r)}</span>
+            <p class="support-ticket-title">${p(o.title)}</p>
+            <span class="support-ticket-status">${p(s)}</span>
           </div>
-          <div class="support-ticket-date">Submitted ${s}</div>
+          <div class="support-ticket-date">Submitted ${r}</div>
         </div>
       `}).join("")}document.readyState==="loading"?document.addEventListener("DOMContentLoaded",u):u()})();

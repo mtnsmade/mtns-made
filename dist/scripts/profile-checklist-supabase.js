@@ -1,4 +1,4 @@
-(function(){console.log("Profile checklist Supabase script loaded");const p="https://epszwomtxkpjegbjbixr.supabase.co",s="sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH";async function f(o,e={}){try{const t=window.$memberstackDom,i=(t&&typeof t.getMemberCookie=="function"?await t.getMemberCookie():"")||"",n=await fetch(`${p}/functions/v1/member-self`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${s}`,apikey:s,"X-Member-Token":i},body:JSON.stringify({action:o,...e})}),r=await n.json().catch(()=>({}));return n.ok?{data:"member"in r?r.member:r,error:null}:{data:null,error:{message:r.error||`member-self ${o} failed`,status:n.status}}}catch(t){return{data:null,error:t}}}let l=null;const u=`
+(function(){console.log("Profile checklist Supabase script loaded");const p="https://epszwomtxkpjegbjbixr.supabase.co",c="sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH";async function f(o,e={}){try{const t=window.$memberstackDom,r=(t&&typeof t.getMemberCookie=="function"?await t.getMemberCookie():"")||"",n=await fetch(`${p}/functions/v1/member-self`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${c}`,apikey:c,"X-Member-Token":r},body:JSON.stringify({action:o,...e})}),i=await n.json().catch(()=>({}));return n.ok?{data:"member"in i?i.member:i,error:null}:{data:null,error:{message:i.error||`member-self ${o} failed`,status:n.status}}}catch(t){return{data:null,error:t}}}let d=null;const u=`
     .pc-container {
       font-family: inherit;
     }
@@ -155,7 +155,7 @@
       margin: 0 0 8px 0;
       padding-left: 20px;
     }
-  `;function g(){return new Promise((o,e)=>{let t=0;const i=50,n=setInterval(()=>{t++,window.$memberstackDom&&window.supabase?(clearInterval(n),o()):t>=i&&(clearInterval(n),e(new Error("Dependencies not loaded")))},100)})}async function x(o){try{let{data:e,error:t}=await f("get");if(!t&&!e&&(t={message:"Member record not found"}),t)throw t;if(!e)return null;const{count:i}=await l.from("member_sub_directories").select("*",{count:"exact",head:!0}).eq("member_id",e.id),{count:n}=await l.from("projects").select("*",{count:"exact",head:!0}).eq("memberstack_id",o).eq("is_deleted",!1);return{...e,hasCategories:i>0,projectCount:n||0}}catch(e){return console.error("Error loading member profile:",e),null}}function b(o,e){if(!e){o.innerHTML='<div class="pc-loading">Unable to load profile data.</div>';return}const t=[{name:"Profile Picture",complete:!!e.profile_image_url,link:"/profile/edit-profile",completeText:"Profile picture added",incompleteText:"No profile picture"},{name:"Feature Image",complete:!!e.header_image_url,link:"/profile/edit-profile",completeText:"Feature image added",incompleteText:"No feature image"},{name:"Bio",complete:e.bio&&e.bio.length>=50,link:"/profile/edit-profile",completeText:"Bio added",incompleteText:"No bio added"},{name:"Categories",complete:e.hasCategories,link:"/profile/edit-profile",completeText:"Categories selected",incompleteText:"No categories selected"},{name:"Location",complete:!!e.suburb_id,link:"/profile/edit-profile",completeText:"Location set",incompleteText:"No location set"},{name:"Projects",complete:e.projectCount>0,link:"/profile/edit-portfolio",completeText:`${e.projectCount} project${e.projectCount!==1?"s":""} added`,incompleteText:"No projects added"}],i=t.filter(c=>c.complete).length,n=t.length,r=i===n,m=Math.round(i/n*100);let a='<div class="pc-container">';r?a+=`
+  `;function g(){return new Promise((o,e)=>{let t=0;const r=50,n=setInterval(()=>{t++,window.$memberstackDom&&window.supabase?(clearInterval(n),o()):t>=r&&(clearInterval(n),e(new Error("Dependencies not loaded")))},100)})}async function x(o){try{let{data:e,error:t}=await f("get");if(!t&&!e&&(t={message:"Member record not found"}),t)throw t;if(!e)return null;const{count:r}=await d.from("member_sub_directories").select("*",{count:"exact",head:!0}).eq("member_id",e.id);let n=0;try{const i=window.$memberstackDom,l=(i&&typeof i.getMemberCookie=="function"?await i.getMemberCookie():"")||"",a=await fetch(`${p}/functions/v1/member-projects`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${c}`,apikey:c,"X-Member-Token":l},body:JSON.stringify({action:"list"})});a.ok&&(n=((await a.json()).projects||[]).length)}catch(i){console.warn("Could not count projects:",i)}return{...e,hasCategories:r>0,projectCount:n||0}}catch(e){return console.error("Error loading member profile:",e),null}}function b(o,e){if(!e){o.innerHTML='<div class="pc-loading">Unable to load profile data.</div>';return}const t=[{name:"Profile Picture",complete:!!e.profile_image_url,link:"/profile/edit-profile",completeText:"Profile picture added",incompleteText:"No profile picture"},{name:"Feature Image",complete:!!e.header_image_url,link:"/profile/edit-profile",completeText:"Feature image added",incompleteText:"No feature image"},{name:"Bio",complete:e.bio&&e.bio.length>=50,link:"/profile/edit-profile",completeText:"Bio added",incompleteText:"No bio added"},{name:"Categories",complete:e.hasCategories,link:"/profile/edit-profile",completeText:"Categories selected",incompleteText:"No categories selected"},{name:"Location",complete:!!e.suburb_id,link:"/profile/edit-profile",completeText:"Location set",incompleteText:"No location set"},{name:"Projects",complete:e.projectCount>0,link:"/profile/edit-portfolio",completeText:`${e.projectCount} project${e.projectCount!==1?"s":""} added`,incompleteText:"No projects added"}],r=t.filter(s=>s.complete).length,n=t.length,i=r===n,l=Math.round(r/n*100);let a='<div class="pc-container">';i?a+=`
         <div class="pc-complete-banner">
           <span class="pc-complete-icon">&#10003;</span>
           <span class="pc-complete-text">Your profile is complete! You're all set.</span>
@@ -163,26 +163,26 @@
       `:a+=`
         <div class="pc-progress">
           <div class="pc-progress-bar">
-            <div class="pc-progress-fill" style="width: ${m}%"></div>
+            <div class="pc-progress-fill" style="width: ${l}%"></div>
           </div>
-          <div class="pc-progress-text">${i} of ${n} complete (${m}%)</div>
+          <div class="pc-progress-text">${r} of ${n} complete (${l}%)</div>
         </div>
-      `,a+='<div class="pc-items">',t.forEach(c=>{c.complete?a+=`
+      `,a+='<div class="pc-items">',t.forEach(s=>{s.complete?a+=`
           <div class="pc-item complete">
             <span class="pc-item-icon">&#10003;</span>
-            <span class="pc-item-text">${c.completeText}</span>
+            <span class="pc-item-text">${s.completeText}</span>
           </div>
         `:a+=`
           <div class="pc-item incomplete">
             <span class="pc-item-icon">&#10007;</span>
-            <span class="pc-item-text">${c.incompleteText} - <a href="${c.link}" class="pc-item-link">Add now</a></span>
+            <span class="pc-item-text">${s.incompleteText} - <a href="${s.link}" class="pc-item-link">Add now</a></span>
           </div>
-        `}),a+="</div></div>",o.innerHTML=a}function h(o){if(!o)return"";const e=document.createElement("div");return e.textContent=o,e.innerHTML}async function w(o){try{const t=await(await fetch(`${p}/functions/v1/get-member-faqs`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${s}`,apikey:s},body:"{}"})).json();if(!t.success||!t.faqs||t.faqs.length===0)return;const i=document.querySelector(".pc-faq");i&&i.remove();const n=document.createElement("div");n.className="pc-faq",n.innerHTML=`
+        `}),a+="</div></div>",o.innerHTML=a}function h(o){if(!o)return"";const e=document.createElement("div");return e.textContent=o,e.innerHTML}async function w(o){try{const t=await(await fetch(`${p}/functions/v1/get-member-faqs`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${c}`,apikey:c},body:"{}"})).json();if(!t.success||!t.faqs||t.faqs.length===0)return;const r=document.querySelector(".pc-faq");r&&r.remove();const n=document.createElement("div");n.className="pc-faq",n.innerHTML=`
         <h3 class="pc-faq-title">Member FAQs</h3>
-        ${t.faqs.map(r=>`
+        ${t.faqs.map(i=>`
           <details>
-            <summary>${h(r.question)}</summary>
-            <div class="pc-faq-answer">${r.answer}</div>
+            <summary>${h(i.question)}</summary>
+            <div class="pc-faq-answer">${i.answer}</div>
           </details>
         `).join("")}
-      `,o.insertAdjacentElement("afterend",n)}catch(e){console.error("Member FAQ load error:",e)}}async function d(){const o=document.querySelector(".profile-completeness");if(!o){console.log("No checklist container found");return}const e=document.createElement("style");e.textContent=u,document.head.appendChild(e),o.innerHTML='<div class="pc-loading">Loading profile...</div>';try{await g(),l=window.supabase.createClient(p,s);const{data:t}=await window.$memberstackDom.getCurrentMember();if(!t){o.innerHTML='<div class="pc-loading">Please log in to view your profile.</div>';return}const i=await x(t.id);b(o,i),w(o)}catch(t){console.error("Checklist init error:",t),o.innerHTML='<div class="pc-loading">Error loading profile checklist.</div>'}}document.readyState==="loading"?document.addEventListener("DOMContentLoaded",d):d()})();
+      `,o.insertAdjacentElement("afterend",n)}catch(e){console.error("Member FAQ load error:",e)}}async function m(){const o=document.querySelector(".profile-completeness");if(!o){console.log("No checklist container found");return}const e=document.createElement("style");e.textContent=u,document.head.appendChild(e),o.innerHTML='<div class="pc-loading">Loading profile...</div>';try{await g(),d=window.supabase.createClient(p,c);const{data:t}=await window.$memberstackDom.getCurrentMember();if(!t){o.innerHTML='<div class="pc-loading">Please log in to view your profile.</div>';return}const r=await x(t.id);b(o,r),w(o)}catch(t){console.error("Checklist init error:",t),o.innerHTML='<div class="pc-loading">Error loading profile checklist.</div>'}}document.readyState==="loading"?document.addEventListener("DOMContentLoaded",m):m()})();

@@ -1,4 +1,4 @@
-(function(){console.log("Member events Supabase script loaded");const _="https://epszwomtxkpjegbjbixr.supabase.co",w="sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH",B=90;let b=null,c=null,g=[],C=[];const u={DRAFT:"draft",PENDING_REVIEW:"pending_review",PUBLISHED:"published",REJECTED:"rejected"},O=`
+(function(){console.log("Member events Supabase script loaded");const z="https://epszwomtxkpjegbjbixr.supabase.co",D="sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH";async function w(e,r){const t=window.$memberstackDom,n=(t&&typeof t.getMemberCookie=="function"?await t.getMemberCookie():"")||"",o=await fetch(`${z}/functions/v1/${e}`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${D}`,apikey:D,"X-Member-Token":n},body:JSON.stringify(r)}),i=await o.json().catch(()=>({}));if(!o.ok||i.success===!1){const c=new Error(i.error||`${e} failed`);throw c.status=o.status,c}return i}async function B(e,r,t){const n=await w("member-upload",{action:"sign",bucket:e,path:r}),{error:o}=await L.storage.from(e).uploadToSignedUrl(n.path,n.token,t,{cacheControl:"3600",contentType:t.type||void 0});if(o)throw o;return n.publicUrl}const O=90;let L=null,E=null,g=[],$=[];const m={DRAFT:"draft",PENDING_REVIEW:"pending_review",PUBLISHED:"published",REJECTED:"rejected"},H=`
     .me-container {
       font-family: inherit;
       width: 100%;
@@ -453,32 +453,32 @@
         width: 100%;
       }
     }
-  `;function H(e){return e?new Date(e).toLocaleDateString("en-AU",{weekday:"short",day:"numeric",month:"short",year:"numeric"}):""}function q(e){return e?new Date(e).toISOString().slice(0,10):""}function V(e){if(!e)return null;const t=new Date(e),n=new Date;return n.setDate(n.getDate()+B),(t>n?n:t).toISOString()}function J(e){return e.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").substring(0,100)}async function W(e){const t=J(e),{data:n}=await b.from("events").select("slug").eq("slug",t).maybeSingle();if(!n)return t;const{data:r}=await b.from("events").select("slug").like("slug",`${t}-%`),i=new Set((r||[]).map(l=>l.slug));i.add(t);let a=2;for(;i.has(`${t}-${a}`);)a++;return`${t}-${a}`}function Y(e){if(!e||e.trim()==="")return"";let t=e.trim();/^https?:\/\//i.test(t)||(t="https://"+t);try{return new URL(t),t}catch{return""}}function M(e){if(!e||e.trim()==="")return!0;const t=e.trim();if(!/^https?:\/\//i.test(t))return!1;try{const n=new URL(t);return!(!n.hostname||!n.hostname.includes("."))}catch{return!1}}function X(e){return{[u.DRAFT]:"Draft",[u.PENDING_REVIEW]:"Pending Review",[u.PUBLISHED]:"Published",[u.REJECTED]:"Not Approved"}[e]||e||"Draft"}function T(e){return e.is_archived===!0?u.REJECTED:e.is_draft===!1?u.PUBLISHED:e.is_draft===!0?u.PENDING_REVIEW:u.DRAFT}function P(e,t=""){let n=document.querySelector(".me-progress-overlay");return n||(n=document.createElement("div"),n.className="me-progress-overlay",n.innerHTML=`
+  `;function V(e){return e?new Date(e).toLocaleDateString("en-AU",{weekday:"short",day:"numeric",month:"short",year:"numeric"}):""}function M(e){return e?new Date(e).toISOString().slice(0,10):""}function Y(e){if(!e)return null;const r=new Date(e),t=new Date;return t.setDate(t.getDate()+O),(r>t?t:r).toISOString()}function W(e){return e.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").substring(0,100)}async function J(e){return W(e)}function X(e){if(!e||e.trim()==="")return"";let r=e.trim();/^https?:\/\//i.test(r)||(r="https://"+r);try{return new URL(r),r}catch{return""}}function q(e){if(!e||e.trim()==="")return!0;const r=e.trim();if(!/^https?:\/\//i.test(r))return!1;try{const t=new URL(r);return!(!t.hostname||!t.hostname.includes("."))}catch{return!1}}function G(e){return{[m.DRAFT]:"Draft",[m.PENDING_REVIEW]:"Pending Review",[m.PUBLISHED]:"Published",[m.REJECTED]:"Not Approved"}[e]||e||"Draft"}function R(e){return e.is_archived===!0?m.REJECTED:e.is_draft===!1?m.PUBLISHED:e.is_draft===!0?m.PENDING_REVIEW:m.DRAFT}function I(e,r=""){let t=document.querySelector(".me-progress-overlay");return t||(t=document.createElement("div"),t.className="me-progress-overlay",t.innerHTML=`
         <div class="me-progress-container">
           <div class="me-progress-spinner"></div>
           <div class="me-progress-status"></div>
           <div class="me-progress-detail"></div>
         </div>
-      `,document.body.appendChild(n)),n.querySelector(".me-progress-status").textContent=e,n.querySelector(".me-progress-detail").textContent=t,n.style.display="flex",n}function A(){const e=document.querySelector(".me-progress-overlay");e&&(e.style.display="none")}async function G(){const{data:e,error:t}=await b.from("suburbs").select("id, webflow_id, name, slug").order("name");return t?(console.error("Error loading suburbs:",t),[]):e||[]}async function K(){const{data:e,error:t}=await b.from("events").select("*").eq("memberstack_id",c.id).order("created_at",{ascending:!1});if(t)throw console.error("Error loading events:",t),t;return e||[]}async function Z(e){const{data:t,error:n}=await b.from("events").insert([e]).select().single();if(n)throw console.error("Error creating event:",n),n;return t}async function Q(e,t){const{data:n,error:r}=await b.from("events").update(t).eq("id",e).select().single();if(r)throw console.error("Error updating event:",r),r;return n}async function ee(e){const t=g.find(r=>r.id===e);if(t!=null&&t.webflow_id)try{const r=window.$memberstackDom,i=(typeof(r==null?void 0:r.getMemberCookie)=="function"?await r.getMemberCookie():"")||"";await fetch(`${_}/functions/v1/manage-event`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${w}`,apikey:w,"X-Member-Token":i},body:JSON.stringify({eventId:e,action:"reject"})})}catch(r){console.warn("Webflow cleanup failed, proceeding with delete:",r)}const{error:n}=await b.from("events").delete().eq("id",e);if(n)throw console.error("Error deleting event:",n),n}const N=3*1024*1024,$=2e3;async function te(e){const t=(e.size/1024/1024).toFixed(1);return e.size<=N?(console.log(`Image ${e.name} is ${t}MB - no compression needed`),e):(console.log(`Compressing image ${e.name} from ${t}MB...`),new Promise((n,r)=>{const i=new Image,a=document.createElement("canvas"),l=a.getContext("2d");i.onload=()=>{let{width:d,height:m}=i;if(d>$||m>$){const s=Math.min($/d,$/m);d=Math.round(d*s),m=Math.round(m*s)}a.width=d,a.height=m,l.drawImage(i,0,0,d,m);const o=s=>{a.toBlob(h=>{if(!h){r(new Error("Failed to compress image"));return}const p=(h.size/1024/1024).toFixed(1);if(console.log(`Compressed to ${p}MB at quality ${s}`),h.size<=N||s<=.3){const E=new File([h],e.name,{type:"image/jpeg",lastModified:Date.now()});n(E)}else o(s-.1)},"image/jpeg",s)};o(.8)},i.onerror=()=>r(new Error("Failed to load image for compression")),i.src=URL.createObjectURL(e)}))}async function ne(e){const t=await te(e),n=t.type==="image/jpeg"?"jpg":e.name.split(".").pop(),r=`${c.id}/${Date.now()}.${n}`,{error:i}=await b.storage.from("event-images").upload(r,t,{cacheControl:"3600",upsert:!1});if(i)throw console.error("Error uploading image:",i),i;const{data:{publicUrl:a}}=b.storage.from("event-images").getPublicUrl(r);return a}async function U(e,t=null){try{const n={memberstack_id:c.id,activity_type:e};t&&(n.entity_type="event",n.entity_id=t.id||null,n.entity_name=t.name||null),await fetch(`${_}/functions/v1/log-activity`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${w}`,apikey:w},body:JSON.stringify(n)})}catch(n){console.warn("Failed to log activity:",n)}}async function re(e,t=!1){var n,r,i;try{const a=(n=c.customFields)!=null&&n["first-name"]?`${c.customFields["first-name"]} ${c.customFields["last-name"]||""}`.trim():((r=c.auth)==null?void 0:r.email)||"Unknown Member",l=e.date_start?new Date(e.date_start).toLocaleDateString("en-AU",{weekday:"long",year:"numeric",month:"long",day:"numeric"}):null;await fetch(`${_}/functions/v1/notify-event-submission`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${w}`,apikey:w},body:JSON.stringify({eventName:e.name,eventDate:l,memberName:a,memberEmail:((i=c.auth)==null?void 0:i.email)||"",isUpdate:t})}),console.log("Admin notified of event submission")}catch(a){console.warn("Failed to notify admin of event submission:",a)}}async function ie(){return new Promise(e=>{if(window.$memberstackDom)e();else{const t=setInterval(()=>{window.$memberstackDom&&(clearInterval(t),e())},100)}})}async function R(){const e=document.querySelector(".member-event-submission");if(!e){console.warn("Could not find .member-event-submission container");return}if(typeof window.supabase>"u"){console.error("Supabase library not loaded"),e.innerHTML='<div class="me-loading">Error: Supabase library not loaded. Please refresh the page.</div>';return}b=window.supabase.createClient(_,w);const t=document.createElement("style");t.textContent=O,document.head.appendChild(t);const n=document.createElement("div");n.className="me-container",n.innerHTML='<div class="me-loading">Loading your events...</div>',e.appendChild(n);try{await ie();const{data:r}=await window.$memberstackDom.getCurrentMember();if(!r){n.innerHTML='<div class="me-loading">Please log in to submit events.</div>';return}c=r,console.log("Current member:",c.id);const[i,a]=await Promise.all([G(),K()]);C=i,g=a,console.log("Loaded suburbs:",C.length),console.log("Loaded events:",g.length),I(n)}catch(r){console.error("Error initializing member events:",r),n.innerHTML='<div class="me-loading">Error loading events. Please refresh the page.</div>'}}function I(e){if(g.length===0){e.innerHTML=`
+      `,document.body.appendChild(t)),t.querySelector(".me-progress-status").textContent=e,t.querySelector(".me-progress-detail").textContent=r,t.style.display="flex",t}function T(){const e=document.querySelector(".me-progress-overlay");e&&(e.style.display="none")}async function K(){const{data:e,error:r}=await L.from("suburbs").select("id, webflow_id, name, slug").order("name");return r?(console.error("Error loading suburbs:",r),[]):e||[]}async function Z(){try{return(await w("manage-event",{action:"member-list"})).events||[]}catch(e){throw console.error("Error loading events:",e),e}}async function Q(e,r){try{return(await w("manage-event",{action:"member-save",fields:e,submitForReview:!!r})).event}catch(t){throw console.error("Error creating event:",t),t}}async function ee(e,r,t){try{return(await w("manage-event",{action:"member-save",id:e,fields:r,submitForReview:!!t})).event}catch(n){throw console.error("Error updating event:",n),n}}async function te(e){try{await w("manage-event",{action:"member-delete",id:e})}catch(r){throw console.error("Error deleting event:",r),r}}const U=3*1024*1024,S=2e3;async function re(e){const r=(e.size/1024/1024).toFixed(1);return e.size<=U?(console.log(`Image ${e.name} is ${r}MB - no compression needed`),e):(console.log(`Compressing image ${e.name} from ${r}MB...`),new Promise((t,n)=>{const o=new Image,i=document.createElement("canvas"),c=i.getContext("2d");o.onload=()=>{let{width:l,height:d}=o;if(l>S||d>S){const s=Math.min(S/l,S/d);l=Math.round(l*s),d=Math.round(d*s)}i.width=l,i.height=d,c.drawImage(o,0,0,l,d);const a=s=>{i.toBlob(v=>{if(!v){n(new Error("Failed to compress image"));return}const u=(v.size/1024/1024).toFixed(1);if(console.log(`Compressed to ${u}MB at quality ${s}`),v.size<=U||s<=.3){const h=new File([v],e.name,{type:"image/jpeg",lastModified:Date.now()});t(h)}else a(s-.1)},"image/jpeg",s)};a(.8)},o.onerror=()=>n(new Error("Failed to load image for compression")),o.src=URL.createObjectURL(e)}))}async function ne(e){const r=await re(e),t=r.type==="image/jpeg"?"jpg":e.name.split(".").pop();return await B("event-images",`${Date.now()}.${t}`,r)}async function oe(){return new Promise(e=>{if(window.$memberstackDom)e();else{const r=setInterval(()=>{window.$memberstackDom&&(clearInterval(r),e())},100)}})}async function N(){const e=document.querySelector(".member-event-submission");if(!e){console.warn("Could not find .member-event-submission container");return}if(typeof window.supabase>"u"){console.error("Supabase library not loaded"),e.innerHTML='<div class="me-loading">Error: Supabase library not loaded. Please refresh the page.</div>';return}L=window.supabase.createClient(z,D);const r=document.createElement("style");r.textContent=H,document.head.appendChild(r);const t=document.createElement("div");t.className="me-container",t.innerHTML='<div class="me-loading">Loading your events...</div>',e.appendChild(t);try{await oe();const{data:n}=await window.$memberstackDom.getCurrentMember();if(!n){t.innerHTML='<div class="me-loading">Please log in to submit events.</div>';return}E=n,console.log("Current member:",E.id);const[o,i]=await Promise.all([K(),Z()]);$=o,g=i,console.log("Loaded suburbs:",$.length),console.log("Loaded events:",g.length),C(t)}catch(n){console.error("Error initializing member events:",n),t.innerHTML='<div class="me-loading">Error loading events. Please refresh the page.</div>'}}function C(e){if(g.length===0){e.innerHTML=`
         <div class="me-empty">
           <p>You haven't submitted any events yet</p>
           <button class="me-btn" id="me-add-first">Submit an Event</button>
         </div>
-      `,e.querySelector("#me-add-first").addEventListener("click",()=>z(null,e));return}let t=`
+      `,e.querySelector("#me-add-first").addEventListener("click",()=>P(null,e));return}let r=`
       <div class="me-header">
         <h2>My Events</h2>
         <button class="me-btn" id="me-add-event">Submit New Event</button>
       </div>
       <div class="me-events-grid">
-    `;g.forEach(n=>{t+=ae(n)}),t+="</div>",e.innerHTML=t,e.querySelector("#me-add-event").addEventListener("click",()=>z(null,e)),e.querySelectorAll(".me-event-card").forEach(n=>{const r=n.dataset.eventId,i=g.find(a=>a.id===r);i&&oe(n,i,e)})}function ae(e){const t=T(e),n=`me-status-${t}`;let r=e.date_start?H(e.date_start):"Date not set";return e.time_display&&(r+=` | ${e.time_display}`),`
+    `;g.forEach(t=>{r+=ae(t)}),r+="</div>",e.innerHTML=r,e.querySelector("#me-add-event").addEventListener("click",()=>P(null,e)),e.querySelectorAll(".me-event-card").forEach(t=>{const n=t.dataset.eventId,o=g.find(i=>i.id===n);o&&ie(t,o,e)})}function ae(e){const r=R(e),t=`me-status-${r}`;let n=e.date_start?V(e.date_start):"Date not set";return e.time_display&&(n+=` | ${e.time_display}`),`
       <div class="me-event-card" data-event-id="${e.id}">
         <div class="me-event-image">
           ${e.feature_image_url?`<img src="${e.feature_image_url}" alt="${e.name}">`:'<div class="me-no-image">No image</div>'}
-          <span class="me-event-status ${n}">${X(t)}</span>
+          <span class="me-event-status ${t}">${G(r)}</span>
         </div>
         <div class="me-event-body">
           <h3 class="me-event-title">${e.name||"Untitled Event"}</h3>
-          <div class="me-event-date">${r}</div>
+          <div class="me-event-date">${n}</div>
           <div class="me-event-location">${e.location_name||"Location not set"}</div>
           <p class="me-event-description">${e.description||"No description"}</p>
         </div>
@@ -487,39 +487,39 @@
           <button class="me-btn me-btn-danger me-btn-small me-delete-btn">Delete</button>
         </div>
       </div>
-    `}function oe(e,t,n){const r=e.querySelector(".me-edit-btn"),i=e.querySelector(".me-delete-btn");r.addEventListener("click",()=>{z(t,n)}),i.addEventListener("click",async()=>{if(confirm("Are you sure you want to delete this event?")){i.disabled=!0,i.textContent="Deleting...";try{await ee(t.id),g=g.filter(a=>a.id!==t.id),I(n)}catch(a){console.error("Error deleting event:",a),alert("Error deleting event. Please try again."),i.disabled=!1,i.textContent="Delete"}}})}function se(e){let t='<option value="">Select a suburb...</option>';return C.forEach(n=>{const r=n.id===e?"selected":"";t+=`<option value="${n.id}" ${r}>${n.name}</option>`}),`<select class="me-form-input" id="me-form-suburb">${t}</select>`}function z(e,t){const n=!!e,r=e||{},i={feature_image_url:r.feature_image_url||""},a=n?T(r):u.DRAFT,l=a===u.PUBLISHED,d=a===u.REJECTED,m=n&&(l||d),o=document.createElement("div");o.className="me-modal-overlay",o.innerHTML=`
+    `}function ie(e,r,t){const n=e.querySelector(".me-edit-btn"),o=e.querySelector(".me-delete-btn");n.addEventListener("click",()=>{P(r,t)}),o.addEventListener("click",async()=>{if(confirm("Are you sure you want to delete this event?")){o.disabled=!0,o.textContent="Deleting...";try{await te(r.id),g=g.filter(i=>i.id!==r.id),C(t)}catch(i){console.error("Error deleting event:",i),alert("Error deleting event. Please try again."),o.disabled=!1,o.textContent="Delete"}}})}function se(e){let r='<option value="">Select a suburb...</option>';return $.forEach(t=>{const n=t.id===e?"selected":"";r+=`<option value="${t.id}" ${n}>${t.name}</option>`}),`<select class="me-form-input" id="me-form-suburb">${r}</select>`}function P(e,r){const t=!!e,n=e||{},o={feature_image_url:n.feature_image_url||""},i=t?R(n):m.DRAFT,c=i===m.PUBLISHED,l=i===m.REJECTED,d=t&&(c||l),a=document.createElement("div");a.className="me-modal-overlay",a.innerHTML=`
       <div class="me-modal">
         <div class="me-modal-header">
-          <h3>${n?"Edit Event":"Submit an Event"}</h3>
+          <h3>${t?"Edit Event":"Submit an Event"}</h3>
         </div>
         <div class="me-modal-body">
-          ${n?"":`
+          ${t?"":`
             <div class="me-info-box">
               <p><strong>How it works:</strong> Submit your event details and our team will review it within 48 hours. Once approved, your event will appear on the MTNS MADE events calendar.</p>
             </div>
           `}
 
-          ${m?`
+          ${d?`
             <div class="me-info-box warning">
-              <p><strong>Note:</strong> ${d?"This event was not approved. You can edit and resubmit it for review.":"This event is currently published. Any changes you make will require re-approval."}</p>
+              <p><strong>Note:</strong> ${l?"This event was not approved. You can edit and resubmit it for review.":"This event is currently published. Any changes you make will require re-approval."}</p>
             </div>
           `:""}
 
           <div class="me-form-field full-width">
             <label>Event Name <span>*</span></label>
-            <input type="text" class="me-form-input" id="me-form-name" value="${r.name||""}" required>
+            <input type="text" class="me-form-input" id="me-form-name" value="${n.name||""}" required>
           </div>
 
           <div class="me-form-row">
             <div class="me-form-field">
               <label>Event Date Start <span>*</span></label>
               <input type="date" class="me-form-input" id="me-form-starts"
-                     value="${q(r.date_start)}" required>
+                     value="${M(n.date_start)}" required>
             </div>
             <div class="me-form-field">
               <label>Event Date End</label>
               <input type="date" class="me-form-input" id="me-form-ends"
-                     value="${q(r.date_end)}">
+                     value="${M(n.date_end)}">
               <div class="me-hint">Leave blank if single-day event</div>
             </div>
           </div>
@@ -527,38 +527,38 @@
           <div class="me-form-field full-width">
             <label>Time</label>
             <input type="text" class="me-form-input" id="me-form-time"
-                   value="${r.time_display||""}" placeholder="e.g., 6pm - 8pm">
+                   value="${n.time_display||""}" placeholder="e.g., 6pm - 8pm">
           </div>
 
           <div class="me-form-field full-width">
             <label>Location Name <span>*</span></label>
             <input type="text" class="me-form-input" id="me-form-location-name"
-                   value="${r.location_name||""}" placeholder="e.g., Blue Mountains Cultural Centre">
+                   value="${n.location_name||""}" placeholder="e.g., Blue Mountains Cultural Centre">
           </div>
 
           <div class="me-form-row">
             <div class="me-form-field">
               <label>Full Street Address</label>
               <input type="text" class="me-form-input" id="me-form-address"
-                     value="${r.location_address||""}" placeholder="e.g., 30 Parke Street">
+                     value="${n.location_address||""}" placeholder="e.g., 30 Parke Street">
             </div>
             <div class="me-form-field">
               <label>Suburb</label>
-              ${se(r.suburb_id)}
+              ${se(n.suburb_id)}
             </div>
           </div>
 
           <div class="me-form-field full-width">
             <label>Event Description <span>*</span></label>
             <textarea class="me-form-input" id="me-form-description"
-                      placeholder="Describe your event in detail...">${r.description||""}</textarea>
+                      placeholder="Describe your event in detail...">${n.description||""}</textarea>
             <div class="me-hint">A short summary will be automatically generated from this description.</div>
           </div>
 
           <div class="me-form-field full-width">
             <label>Feature Image <span>*</span></label>
-            <div class="me-image-upload ${i.feature_image_url?"has-image":""}" id="me-image-upload">
-              ${i.feature_image_url?`<img src="${i.feature_image_url}" alt="Feature">`:""}
+            <div class="me-image-upload ${o.feature_image_url?"has-image":""}" id="me-image-upload">
+              ${o.feature_image_url?`<img src="${o.feature_image_url}" alt="Feature">`:""}
               <div class="me-upload-placeholder">
                 <span>+</span>
                 Click to upload image<br>
@@ -573,14 +573,14 @@
             <div class="me-form-field">
               <label>RSVP / Tickets Link</label>
               <input type="text" class="me-form-input" id="me-form-rsvp"
-                     value="${r.rsvp_link||""}" placeholder="https://...">
+                     value="${n.rsvp_link||""}" placeholder="https://...">
               <div class="me-hint">Link to tickets, registration, or RSVP page</div>
               <div class="me-error-msg" id="me-rsvp-error">Link must be complete and include https://</div>
             </div>
             <div class="me-form-field">
               <label>Eventbrite Event ID</label>
               <input type="text" class="me-form-input" id="me-form-eventbrite"
-                     value="${r.eventbrite_id||""}" placeholder="e.g., 123456789">
+                     value="${n.eventbrite_id||""}" placeholder="e.g., 123456789">
               <div class="me-hint">Optional: For Eventbrite integration</div>
             </div>
           </div>
@@ -588,12 +588,12 @@
         </div>
         <div class="me-modal-footer">
           <button class="me-btn me-btn-secondary" id="me-modal-cancel">Cancel</button>
-          ${n&&a===u.DRAFT?`
+          ${t&&i===m.DRAFT?`
             <button class="me-btn me-btn-secondary" id="me-modal-save-draft">Save Draft</button>
           `:""}
           <button class="me-btn me-btn-success" id="me-modal-submit">
-            ${n?l||d?"Submit for Re-Review":"Update & Submit":"Submit for Review"}
+            ${t?c||l?"Submit for Re-Review":"Update & Submit":"Submit for Review"}
           </button>
         </div>
       </div>
-    `,document.body.appendChild(o);const s=o.querySelector("#me-image-upload"),h=o.querySelector("#me-image-input");s.addEventListener("click",f=>{if(f.target.classList.contains("me-remove-image")){f.stopPropagation(),i.feature_image_url="",i.newImageFile=null,s.classList.remove("has-image");const v=s.querySelector("img");v&&v.remove();return}h.click()}),h.addEventListener("change",async f=>{const v=f.target.files[0];if(!v)return;const S=new FileReader;S.onload=D=>{i.newImageFile=v,s.classList.add("has-image");let y=s.querySelector("img");y||(y=document.createElement("img"),s.insertBefore(y,s.firstChild)),y.src=D.target.result,y.alt="Feature"},S.readAsDataURL(v)});const p=o.querySelector("#me-form-rsvp"),E=o.querySelector("#me-rsvp-error");p.addEventListener("blur",()=>{const f=M(p.value);p.classList.toggle("error",!f&&p.value),p.classList.toggle("valid",f&&p.value),E.classList.toggle("visible",!f&&p.value)}),o.addEventListener("click",f=>{f.target===o&&o.remove()}),o.querySelector("#me-modal-cancel").addEventListener("click",()=>o.remove());const k=o.querySelector("#me-modal-save-draft");k&&k.addEventListener("click",async()=>{await F(o,r,i,t,!1)}),o.querySelector("#me-modal-submit").addEventListener("click",async()=>{await F(o,r,i,t,!0,l)})}async function F(e,t,n,r,i,a=!1){var D;const l=!!t.id,d=e.querySelector("#me-form-name").value.trim(),m=e.querySelector("#me-form-starts").value,o=e.querySelector("#me-form-ends").value,s=e.querySelector("#me-form-location-name").value.trim(),h=e.querySelector("#me-form-description").value.trim(),p=n.feature_image_url,E=n.newImageFile;if(!d){alert("Please enter an event name");return}if(!m){alert("Please set when the event starts");return}if(i){if(!s){alert("Please enter a location name");return}if(!h){alert("Please enter an event description");return}if(!p&&!E){alert("Please upload a feature image");return}}const k=e.querySelector("#me-form-rsvp").value.trim();if(k&&!M(k)){alert("Please enter a valid RSVP link URL");return}const f=e.querySelector("#me-form-suburb").value||null,v=e.querySelector("#me-modal-submit"),S=e.querySelector("#me-modal-save-draft");v.disabled=!0,v.textContent=i?"Submitting...":"Saving...",S&&(S.disabled=!0);try{P("Saving event...","Please wait");let y=p;E&&(P("Uploading image...","Please wait"),y=await ne(E));const le=l?t.slug:await W(d),j={memberstack_id:c.id,member_contact_email:((D=c.auth)==null?void 0:D.email)||"",name:d,slug:le,date_start:m?new Date(m).toISOString():null,date_end:o?new Date(o).toISOString():null,date_expiry:V(o||m),time_display:e.querySelector("#me-form-time").value.trim()||null,location_name:s||null,location_address:e.querySelector("#me-form-address").value.trim()||null,suburb_id:f,description:h||null,feature_image_url:y||null,rsvp_link:Y(k)||null,eventbrite_id:e.querySelector("#me-form-eventbrite").value.trim()||null,is_draft:!0,is_archived:!1};P("Saving to database...","Please wait");let x;if(l){x=await Q(t.id,j),await U("event_update",{id:x.id,name:x.name});const L=g.findIndex(de=>de.id===t.id);L>-1&&(g[L]=x)}else x=await Z(j),await U("event_submit",{id:x.id,name:x.name}),g.unshift(x);A(),e.remove(),I(r),i&&(re(x,l).catch(L=>console.warn("Admin notification failed:",L)),alert(l?"Your event has been updated and submitted for review.":"Your event has been submitted for review. We'll notify you once it's approved."))}catch(y){console.error("Error saving event:",y),A(),alert("Error saving event. Please try again."),v.disabled=!1,v.textContent=i?"Submit for Review":"Save",S&&(S.disabled=!1)}}document.readyState==="loading"?document.addEventListener("DOMContentLoaded",R):R()})();
+    `,document.body.appendChild(a);const s=a.querySelector("#me-image-upload"),v=a.querySelector("#me-image-input");s.addEventListener("click",p=>{if(p.target.classList.contains("me-remove-image")){p.stopPropagation(),o.feature_image_url="",o.newImageFile=null,s.classList.remove("has-image");const f=s.querySelector("img");f&&f.remove();return}v.click()}),v.addEventListener("change",async p=>{const f=p.target.files[0];if(!f)return;const y=new FileReader;y.onload=k=>{o.newImageFile=f,s.classList.add("has-image");let b=s.querySelector("img");b||(b=document.createElement("img"),s.insertBefore(b,s.firstChild)),b.src=k.target.result,b.alt="Feature"},y.readAsDataURL(f)});const u=a.querySelector("#me-form-rsvp"),h=a.querySelector("#me-rsvp-error");u.addEventListener("blur",()=>{const p=q(u.value);u.classList.toggle("error",!p&&u.value),u.classList.toggle("valid",p&&u.value),h.classList.toggle("visible",!p&&u.value)}),a.addEventListener("click",p=>{p.target===a&&a.remove()}),a.querySelector("#me-modal-cancel").addEventListener("click",()=>a.remove());const x=a.querySelector("#me-modal-save-draft");x&&x.addEventListener("click",async()=>{await A(a,n,o,r,!1)}),a.querySelector("#me-modal-submit").addEventListener("click",async()=>{await A(a,n,o,r,!0,c)})}async function A(e,r,t,n,o,i=!1){var k;const c=!!r.id,l=e.querySelector("#me-form-name").value.trim(),d=e.querySelector("#me-form-starts").value,a=e.querySelector("#me-form-ends").value,s=e.querySelector("#me-form-location-name").value.trim(),v=e.querySelector("#me-form-description").value.trim(),u=t.feature_image_url,h=t.newImageFile;if(!l){alert("Please enter an event name");return}if(!d){alert("Please set when the event starts");return}if(o){if(!s){alert("Please enter a location name");return}if(!v){alert("Please enter an event description");return}if(!u&&!h){alert("Please upload a feature image");return}}const x=e.querySelector("#me-form-rsvp").value.trim();if(x&&!q(x)){alert("Please enter a valid RSVP link URL");return}const p=e.querySelector("#me-form-suburb").value||null,f=e.querySelector("#me-modal-submit"),y=e.querySelector("#me-modal-save-draft");f.disabled=!0,f.textContent=o?"Submitting...":"Saving...",y&&(y.disabled=!0);try{I("Saving event...","Please wait");let b=u;h&&(I("Uploading image...","Please wait"),b=await ne(h));const le=c?r.slug:await J(l),F={memberstack_id:E.id,member_contact_email:((k=E.auth)==null?void 0:k.email)||"",name:l,slug:le,date_start:d?new Date(d).toISOString():null,date_end:a?new Date(a).toISOString():null,date_expiry:Y(a||d),time_display:e.querySelector("#me-form-time").value.trim()||null,location_name:s||null,location_address:e.querySelector("#me-form-address").value.trim()||null,suburb_id:p,description:v||null,feature_image_url:b||null,rsvp_link:X(x)||null,eventbrite_id:e.querySelector("#me-form-eventbrite").value.trim()||null,is_draft:!0,is_archived:!1};I("Saving to database...","Please wait");let _;if(c){_=await ee(r.id,F,o);const j=g.findIndex(de=>de.id===r.id);j>-1&&(g[j]=_)}else _=await Q(F,o),g.unshift(_);T(),e.remove(),C(n),o&&alert(c?"Your event has been updated and submitted for review.":"Your event has been submitted for review. We'll notify you once it's approved.")}catch(b){console.error("Error saving event:",b),T(),alert("Error saving event. Please try again."),f.disabled=!1,f.textContent=o?"Submit for Review":"Save",y&&(y.disabled=!1)}}document.readyState==="loading"?document.addEventListener("DOMContentLoaded",N):N()})();
