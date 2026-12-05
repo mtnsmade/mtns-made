@@ -12,6 +12,41 @@
   const SUPABASE_URL = 'https://epszwomtxkpjegbjbixr.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH';
 
+  // Calls an edge function that checks the Memberstack login server-side.
+  // Throws on a non-2xx reply (the error carries .status).
+  async function memberFn(name, payload) {
+    const ms = window.$memberstackDom;
+    const token = (ms && typeof ms.getMemberCookie === 'function' ? await ms.getMemberCookie() : '') || '';
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        'apikey': SUPABASE_ANON_KEY,
+        'X-Member-Token': token
+      },
+      body: JSON.stringify(payload)
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.success === false) {
+      const err = new Error(body.error || `${name} failed`);
+      err.status = res.status;
+      throw err;
+    }
+    return body;
+  }
+
+  // Uploads a file to the member's own folder through a signed URL.
+  // `path` is the file name after the member's folder; returns the public URL.
+  async function signedUpload(bucket, path, file) {
+    const signed = await memberFn('member-upload', { action: 'sign', bucket, path });
+    const { error } = await supabase.storage
+      .from(bucket)
+      .uploadToSignedUrl(signed.path, signed.token, file, { cacheControl: '3600', contentType: file.type || undefined });
+    if (error) throw error;
+    return signed.publicUrl;
+  }
+
   // Webflow collection IDs (for reference)
   const EVENTS_COLLECTION_ID = '64aa21e9193adf43b765fcf1';
 
@@ -528,37 +563,9 @@
       .substring(0, 100);
   }
 
-  // Check if slug exists and find a unique one
+  // The server picks the final unique slug when the event is saved.
   async function generateUniqueSlug(name) {
-    const baseSlug = createSlugBase(name);
-
-    // Check if base slug exists
-    const { data: existing } = await supabase
-      .from('events')
-      .select('slug')
-      .eq('slug', baseSlug)
-      .maybeSingle();
-
-    if (!existing) {
-      return baseSlug; // Use clean slug if available
-    }
-
-    // Find next available suffix
-    const { data: similar } = await supabase
-      .from('events')
-      .select('slug')
-      .like('slug', `${baseSlug}-%`);
-
-    const existingSlugs = new Set((similar || []).map(e => e.slug));
-    existingSlugs.add(baseSlug);
-
-    // Try numeric suffixes: slug-2, slug-3, etc.
-    let counter = 2;
-    while (existingSlugs.has(`${baseSlug}-${counter}`)) {
-      counter++;
-    }
-
-    return `${baseSlug}-${counter}`;
+    return createSlugBase(name);
   }
 
   function sanitizeText(text) {
@@ -667,76 +674,39 @@
   }
 
   async function loadEvents() {
-    const { data, error } = await supabase
-      .from('events')
-      .select('*')
-      .eq('memberstack_id', currentMember.id)
-      .order('created_at', { ascending: false });
-
-    if (error) {
+    try {
+      const body = await memberFn('manage-event', { action: 'member-list' });
+      return body.events || [];
+    } catch (error) {
       console.error('Error loading events:', error);
       throw error;
     }
-    return data || [];
   }
 
-  async function createEvent(eventData) {
-    const { data, error } = await supabase
-      .from('events')
-      .insert([eventData])
-      .select()
-      .single();
-
-    if (error) {
+  async function createEvent(eventData, submitForReview) {
+    try {
+      const body = await memberFn('manage-event', { action: 'member-save', fields: eventData, submitForReview: !!submitForReview });
+      return body.event;
+    } catch (error) {
       console.error('Error creating event:', error);
       throw error;
     }
-    return data;
   }
 
-  async function updateEvent(eventId, eventData) {
-    const { data, error } = await supabase
-      .from('events')
-      .update(eventData)
-      .eq('id', eventId)
-      .select()
-      .single();
-
-    if (error) {
+  async function updateEvent(eventId, eventData, submitForReview) {
+    try {
+      const body = await memberFn('manage-event', { action: 'member-save', id: eventId, fields: eventData, submitForReview: !!submitForReview });
+      return body.event;
+    } catch (error) {
       console.error('Error updating event:', error);
       throw error;
     }
-    return data;
   }
 
   async function deleteEvent(eventId) {
-    // Archive in Webflow first if the event was synced (so it's removed from the live site)
-    const event = events.find(e => e.id === eventId);
-    if (event?.webflow_id) {
-      try {
-        const ms = window.$memberstackDom;
-        const memberToken = (typeof ms?.getMemberCookie === 'function' ? await ms.getMemberCookie() : '') || '';
-        await fetch(`${SUPABASE_URL}/functions/v1/manage-event`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-            'apikey': SUPABASE_ANON_KEY,
-            'X-Member-Token': memberToken,
-          },
-          body: JSON.stringify({ eventId, action: 'reject' }),
-        });
-      } catch (err) {
-        console.warn('Webflow cleanup failed, proceeding with delete:', err);
-      }
-    }
-
-    const { error } = await supabase
-      .from('events')
-      .delete()
-      .eq('id', eventId);
-
-    if (error) {
+    try {
+      await memberFn('manage-event', { action: 'member-delete', id: eventId });
+    } catch (error) {
       console.error('Error deleting event:', error);
       throw error;
     }
@@ -813,95 +783,8 @@
     const compressedFile = await compressImage(file);
 
     const fileExt = compressedFile.type === 'image/jpeg' ? 'jpg' : file.name.split('.').pop();
-    const fileName = `${currentMember.id}/${Date.now()}.${fileExt}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from('event-images')
-      .upload(fileName, compressedFile, {
-        cacheControl: '3600',
-        upsert: false
-      });
-
-    if (uploadError) {
-      console.error('Error uploading image:', uploadError);
-      throw uploadError;
-    }
-
-    const { data: { publicUrl } } = supabase.storage
-      .from('event-images')
-      .getPublicUrl(fileName);
-
-    return publicUrl;
-  }
-
-  // ============================================
-  // ACTIVITY LOGGING
-  // ============================================
-
-  async function logActivity(activityType, entity = null) {
-    try {
-      const payload = {
-        memberstack_id: currentMember.id,
-        activity_type: activityType,
-      };
-
-      if (entity) {
-        payload.entity_type = 'event';
-        payload.entity_id = entity.id || null;
-        payload.entity_name = entity.name || null;
-      }
-
-      await fetch(`${SUPABASE_URL}/functions/v1/log-activity`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-          'apikey': SUPABASE_ANON_KEY,
-        },
-        body: JSON.stringify(payload),
-      });
-    } catch (error) {
-      // Log error but don't fail the main operation
-      console.warn('Failed to log activity:', error);
-    }
-  }
-
-  // Notify admin about event submission for review
-  async function notifyAdminEventSubmission(event, isUpdate = false) {
-    try {
-      const memberName = currentMember.customFields?.['first-name']
-        ? `${currentMember.customFields['first-name']} ${currentMember.customFields['last-name'] || ''}`.trim()
-        : currentMember.auth?.email || 'Unknown Member';
-
-      const eventDate = event.date_start
-        ? new Date(event.date_start).toLocaleDateString('en-AU', {
-            weekday: 'long',
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric'
-          })
-        : null;
-
-      await fetch(`${SUPABASE_URL}/functions/v1/notify-event-submission`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-          'apikey': SUPABASE_ANON_KEY,
-        },
-        body: JSON.stringify({
-          eventName: event.name,
-          eventDate: eventDate,
-          memberName: memberName,
-          memberEmail: currentMember.auth?.email || '',
-          isUpdate: isUpdate,
-        }),
-      });
-      console.log('Admin notified of event submission');
-    } catch (error) {
-      // Log error but don't fail the main operation
-      console.warn('Failed to notify admin of event submission:', error);
-    }
+    // The server puts the file in this member's own folder.
+    return await signedUpload('event-images', `${Date.now()}.${fileExt}`, compressedFile);
   }
 
   // ============================================
@@ -1385,15 +1268,13 @@
 
       let savedEvent;
       if (isEdit) {
-        savedEvent = await updateEvent(existingEvent.id, eventObj);
-        await logActivity('event_update', { id: savedEvent.id, name: savedEvent.name });
+        savedEvent = await updateEvent(existingEvent.id, eventObj, submitForReview);
         const index = events.findIndex(e => e.id === existingEvent.id);
         if (index > -1) {
           events[index] = savedEvent;
         }
       } else {
-        savedEvent = await createEvent(eventObj);
-        await logActivity('event_submit', { id: savedEvent.id, name: savedEvent.name });
+        savedEvent = await createEvent(eventObj, submitForReview);
         events.unshift(savedEvent);
       }
 
@@ -1402,10 +1283,7 @@
       renderEvents(wrapper);
 
       if (submitForReview) {
-        // Notify admin about the submission (don't await, run in background)
-        notifyAdminEventSubmission(savedEvent, isEdit).catch(err =>
-          console.warn('Admin notification failed:', err)
-        );
+        // The server has already notified the admins of the submission.
 
         alert(isEdit
           ? 'Your event has been updated and submitted for review.'

@@ -11,6 +11,41 @@
   const SUPABASE_URL = 'https://epszwomtxkpjegbjbixr.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH';
 
+  // Calls an edge function that checks the Memberstack login server-side.
+  // Throws on a non-2xx reply (the error carries .status).
+  async function memberFn(name, payload) {
+    const ms = window.$memberstackDom;
+    const token = (ms && typeof ms.getMemberCookie === 'function' ? await ms.getMemberCookie() : '') || '';
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        'apikey': SUPABASE_ANON_KEY,
+        'X-Member-Token': token
+      },
+      body: JSON.stringify(payload)
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.success === false) {
+      const err = new Error(body.error || `${name} failed`);
+      err.status = res.status;
+      throw err;
+    }
+    return body;
+  }
+
+  // Uploads a file to the member's own folder through a signed URL.
+  // `path` is the file name after the member's folder; returns the public URL.
+  async function signedUpload(bucket, path, file) {
+    const signed = await memberFn('member-upload', { action: 'sign', bucket, path });
+    const { error } = await supabase.storage
+      .from(bucket)
+      .uploadToSignedUrl(signed.path, signed.token, file, { cacheControl: '3600', contentType: file.type || undefined });
+    if (error) throw error;
+    return signed.publicUrl;
+  }
+
   // The member's own record goes through the member-self edge function,
   // which checks the Memberstack login server-side. Returns { data, error }
   // like a Supabase query so callers keep their existing handling.
@@ -794,37 +829,9 @@
       .substring(0, 80);
   }
 
-  // Check if slug exists and find a unique one
+  // The server picks the final unique slug when the project is saved.
   async function generateUniqueSlug(name) {
-    const baseSlug = createSlugBase(name);
-
-    // Check if base slug exists
-    const { data: existing } = await supabase
-      .from('projects')
-      .select('slug')
-      .eq('slug', baseSlug)
-      .maybeSingle();
-
-    if (!existing) {
-      return baseSlug; // Use clean slug if available
-    }
-
-    // Find next available suffix
-    const { data: similar } = await supabase
-      .from('projects')
-      .select('slug')
-      .like('slug', `${baseSlug}-%`);
-
-    const existingSlugs = new Set((similar || []).map(p => p.slug));
-    existingSlugs.add(baseSlug);
-
-    // Try numeric suffixes: slug-2, slug-3, etc.
-    let counter = 2;
-    while (existingSlugs.has(`${baseSlug}-${counter}`)) {
-      counter++;
-    }
-
-    return `${baseSlug}-${counter}`;
+    return createSlugBase(name);
   }
 
   function sanitizeText(text) {
@@ -927,29 +934,10 @@
 
   async function loadProjects(memberstackId) {
     try {
-      const { data, error } = await supabase
-        .from('projects')
-        .select(`
-          *,
-          project_sub_directories (
-            sub_directory_id
-          )
-        `)
-        .eq('memberstack_id', memberstackId)
-        .eq('is_deleted', false)
-        .order('display_order', { ascending: true });
-
-      if (error) throw error;
-
-      // Transform to include category IDs array
-      const transformed = data.map(project => ({
-        ...project,
-        categories: project.project_sub_directories?.map(psd => psd.sub_directory_id) || [],
-        gallery_images: project.gallery_images || []
-      }));
-
-      console.log(`Loaded ${transformed.length} projects for member ${memberstackId}`);
-      return transformed;
+      const body = await memberFn('member-projects', { action: 'list' });
+      const projects = body.projects || [];
+      console.log(`Loaded ${projects.length} projects for member ${memberstackId}`);
+      return projects;
     } catch (error) {
       console.error('Error loading projects:', error);
       return [];
@@ -958,50 +946,10 @@
 
   async function createProject(projectData) {
     try {
-      const { categories, ...projectFields } = projectData;
-
-      // Generate unique slug (checks for conflicts)
-      const slug = await generateUniqueSlug(projectFields.name);
-
-      // Insert project
-      const { data: project, error: projectError } = await supabase
-        .from('projects')
-        .insert({
-          memberstack_id: currentMember.id,
-          name: projectFields.name,
-          slug: slug,
-          description: projectFields.description,
-          feature_image_url: projectFields.feature_image_url || null,
-          gallery_images: projectFields.gallery_images || [],
-          external_link: projectFields.external_link || null,
-          showreel_link: projectFields.showreel_link || null,
-          display_order: projectFields.display_order || 0,
-          is_draft: false,
-          is_deleted: false
-        })
-        .select()
-        .single();
-
-      if (projectError) throw projectError;
-
-      // Insert category relationships
-      if (categories && categories.length > 0) {
-        const categoryRows = categories.map(subDirId => ({
-          project_id: project.id,
-          sub_directory_id: subDirId
-        }));
-
-        const { error: catError } = await supabase
-          .from('project_sub_directories')
-          .insert(categoryRows);
-
-        if (catError) {
-          console.error('Error linking categories:', catError);
-        }
-      }
-
-      console.log('Project created:', project.id);
-      return { ...project, categories: categories || [], gallery_images: project.gallery_images || [] };
+      const { categories, ...fields } = projectData;
+      const body = await memberFn('member-projects', { action: 'save', fields, categories: categories || [] });
+      console.log('Project created:', body.project.id);
+      return body.project;
     } catch (error) {
       console.error('Error creating project:', error);
       throw error;
@@ -1010,56 +958,10 @@
 
   async function updateProject(projectId, projectData) {
     try {
-      const { categories, ...projectFields } = projectData;
-
-      // Update project
-      const { data: project, error: projectError } = await supabase
-        .from('projects')
-        .update({
-          name: projectFields.name,
-          description: projectFields.description,
-          feature_image_url: projectFields.feature_image_url || null,
-          gallery_images: projectFields.gallery_images || [],
-          external_link: projectFields.external_link || null,
-          showreel_link: projectFields.showreel_link || null,
-          display_order: projectFields.display_order || 0
-        })
-        .eq('id', projectId)
-        .eq('memberstack_id', currentMember.id)
-        .select()
-        .single();
-
-      if (projectError) throw projectError;
-
-      // Update category relationships
-      // First delete existing
-      const { error: deleteError } = await supabase
-        .from('project_sub_directories')
-        .delete()
-        .eq('project_id', projectId);
-
-      if (deleteError) {
-        console.error('Error deleting old categories:', deleteError);
-      }
-
-      // Then insert new
-      if (categories && categories.length > 0) {
-        const categoryRows = categories.map(subDirId => ({
-          project_id: projectId,
-          sub_directory_id: subDirId
-        }));
-
-        const { error: catError } = await supabase
-          .from('project_sub_directories')
-          .insert(categoryRows);
-
-        if (catError) {
-          console.error('Error linking categories:', catError);
-        }
-      }
-
+      const { categories, ...fields } = projectData;
+      const body = await memberFn('member-projects', { action: 'save', id: projectId, fields, categories: categories || [] });
       console.log('Project updated:', projectId);
-      return { ...project, categories: categories || [], gallery_images: project.gallery_images || [] };
+      return body.project;
     } catch (error) {
       console.error('Error updating project:', error);
       throw error;
@@ -1068,52 +970,12 @@
 
   async function deleteProject(projectId) {
     try {
-      // Soft delete
-      const { error } = await supabase
-        .from('projects')
-        .update({ is_deleted: true })
-        .eq('id', projectId)
-        .eq('memberstack_id', currentMember.id);
-
-      if (error) throw error;
-
+      await memberFn('member-projects', { action: 'delete', id: projectId });
       console.log('Project deleted:', projectId);
       return true;
     } catch (error) {
       console.error('Error deleting project:', error);
       throw error;
-    }
-  }
-
-  // ============================================
-  // ACTIVITY LOGGING
-  // ============================================
-
-  async function logActivity(activityType, entity = null) {
-    try {
-      const payload = {
-        memberstack_id: currentMember.id,
-        activity_type: activityType,
-      };
-
-      if (entity) {
-        payload.entity_type = 'project';
-        payload.entity_id = entity.id || null;
-        payload.entity_name = entity.name || null;
-      }
-
-      await fetch(`${SUPABASE_URL}/functions/v1/log-activity`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-          'apikey': SUPABASE_ANON_KEY,
-        },
-        body: JSON.stringify(payload),
-      });
-    } catch (error) {
-      // Log error but don't fail the main operation
-      console.warn('Failed to log activity:', error);
     }
   }
 
@@ -1193,21 +1055,8 @@
 
     const timestamp = Date.now();
     const ext = compressedFile.type === 'image/jpeg' ? 'jpg' : file.name.split('.').pop();
-    const path = `${currentMember.id}/${projectId || 'new'}/${timestamp}.${ext}`;
-
-    const { data, error } = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .upload(path, compressedFile, {
-        cacheControl: '3600',
-        upsert: false
-      });
-
-    if (error) throw error;
-
-    const { data: { publicUrl } } = supabase.storage
-      .from(STORAGE_BUCKET)
-      .getPublicUrl(path);
-
+    // The server puts the file in this member's own folder.
+    const publicUrl = await signedUpload(STORAGE_BUCKET, `${projectId || 'new'}/${timestamp}.${ext}`, compressedFile);
     console.log('Image uploaded:', publicUrl);
     return publicUrl;
   }
@@ -1219,14 +1068,8 @@
       const pathMatch = urlObj.pathname.match(/\/storage\/v1\/object\/public\/project-images\/(.+)/);
       if (!pathMatch) return;
 
-      const path = pathMatch[1];
-      const { error } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .remove([path]);
-
-      if (error) {
-        console.error('Error deleting image:', error);
-      }
+      const path = decodeURIComponent(pathMatch[1]);
+      await memberFn('member-upload', { action: 'remove', bucket: STORAGE_BUCKET, paths: [path] });
     } catch (error) {
       console.error('Error parsing image URL:', error);
     }
@@ -1594,7 +1437,6 @@
           const projectName = project.name;
           const projectId = project.id;
           await deleteProject(projectId);
-          await logActivity('project_delete', { id: projectId, name: projectName });
           projects = projects.filter(p => p.id !== projectId);
           renderProjects(wrapper);
         } catch (error) {
@@ -2123,7 +1965,6 @@
           });
         }, 'Creating Project');
 
-        await logActivity('project_create', { id: newProject.id, name: newProject.name });
         projects.push(newProject);
         projects.sort((a, b) => (a.display_order || 0) - (b.display_order || 0));
         modal.remove();
@@ -2276,7 +2117,6 @@
           });
         }, 'Saving Changes');
 
-        await logActivity('project_update', { id: updated.id, name: updated.name });
 
         // Update in local array
         const index = projects.findIndex(p => p.id === project.id);

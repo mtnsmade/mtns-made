@@ -12,6 +12,41 @@
   const SUPABASE_URL = 'https://epszwomtxkpjegbjbixr.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH';
 
+  // Calls an edge function that checks the Memberstack login server-side.
+  // Throws on a non-2xx reply (the error carries .status).
+  async function memberFn(name, payload) {
+    const ms = window.$memberstackDom;
+    const token = (ms && typeof ms.getMemberCookie === 'function' ? await ms.getMemberCookie() : '') || '';
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        'apikey': SUPABASE_ANON_KEY,
+        'X-Member-Token': token
+      },
+      body: JSON.stringify(payload)
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.success === false) {
+      const err = new Error(body.error || `${name} failed`);
+      err.status = res.status;
+      throw err;
+    }
+    return body;
+  }
+
+  // Uploads a file to the member's own folder through a signed URL.
+  // `path` is the file name after the member's folder; returns the public URL.
+  async function signedUpload(bucket, path, file) {
+    const signed = await memberFn('member-upload', { action: 'sign', bucket, path });
+    const { error } = await supabase.storage
+      .from(bucket)
+      .uploadToSignedUrl(signed.path, signed.token, file, { cacheControl: '3600', contentType: file.type || undefined });
+    if (error) throw error;
+    return signed.publicUrl;
+  }
+
   // The member's own record goes through the member-self edge function,
   // which checks the Memberstack login server-side. Returns { data, error }
   // like a Supabase query so callers keep their existing handling.
@@ -1122,47 +1157,25 @@
       // Compress image if needed (Webflow has 4MB limit)
       const compressedFile = await compressImage(file);
 
-      // Delete old images of the same type before uploading new one
-      const { data: existingFiles } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .list(memberstackId);
-
-      if (existingFiles && existingFiles.length > 0) {
-        // Find and delete files that start with the type prefix (profile_ or feature_)
-        const oldFiles = existingFiles
+      // Delete old images of the same type before uploading the new one.
+      // Both the list and the removal are limited to this member's own folder.
+      try {
+        const listed = await memberFn('member-upload', { action: 'list', bucket: STORAGE_BUCKET });
+        const oldFiles = (listed.files || [])
           .filter(f => f.name.startsWith(`${type}_`))
-          .map(f => `${memberstackId}/${f.name}`);
-
+          .map(f => f.name);
         if (oldFiles.length > 0) {
-          const { error: deleteError } = await supabase.storage
-            .from(STORAGE_BUCKET)
-            .remove(oldFiles);
-
-          if (deleteError) {
-            console.warn('Error deleting old images:', deleteError);
-            // Continue with upload even if delete fails
-          } else {
-            console.log(`Deleted ${oldFiles.length} old ${type} image(s)`);
-          }
+          await memberFn('member-upload', { action: 'remove', bucket: STORAGE_BUCKET, paths: oldFiles });
+          console.log(`Deleted ${oldFiles.length} old ${type} image(s)`);
         }
+      } catch (deleteError) {
+        console.warn('Error deleting old images:', deleteError);
+        // Continue with upload even if delete fails
       }
 
       // Use .jpg extension since we compress to JPEG
       const fileName = `${type}_${Date.now()}.jpg`;
-      const filePath = `${memberstackId}/${fileName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .upload(filePath, compressedFile, {
-          cacheControl: '3600',
-          upsert: true
-        });
-
-      if (uploadError) throw uploadError;
-
-      const { data: { publicUrl } } = supabase.storage
-        .from(STORAGE_BUCKET)
-        .getPublicUrl(filePath);
+      const publicUrl = await signedUpload(STORAGE_BUCKET, fileName, compressedFile);
 
       return publicUrl;
     } catch (error) {
@@ -1435,37 +1448,13 @@
       // Save category selections to junction tables
       const memberId = updatedMember.id;
 
-      // Delete existing category associations
-      await supabase.from('member_sub_directories').delete().eq('member_id', memberId);
-      await supabase.from('member_space_categories').delete().eq('member_id', memberId);
-      await supabase.from('member_supplier_categories').delete().eq('member_id', memberId);
-
-      // Insert new sub-directory associations
-      if (formData.chosenDirectories.length > 0) {
-        const subDirInserts = formData.chosenDirectories.map(subDirId => ({
-          member_id: memberId,
-          sub_directory_id: subDirId
-        }));
-        await supabase.from('member_sub_directories').insert(subDirInserts);
-      }
-
-      // Insert space category associations
-      if (formData.spaceCategories.length > 0) {
-        const spaceCatInserts = formData.spaceCategories.map(catId => ({
-          member_id: memberId,
-          space_category_id: catId
-        }));
-        await supabase.from('member_space_categories').insert(spaceCatInserts);
-      }
-
-      // Insert supplier category associations
-      if (formData.supplierCategories.length > 0) {
-        const supplierCatInserts = formData.supplierCategories.map(catId => ({
-          member_id: memberId,
-          supplier_category_id: catId
-        }));
-        await supabase.from('member_supplier_categories').insert(supplierCatInserts);
-      }
+      // Replace this member's category links (checked server-side)
+      const { error: catError } = await selfQuery('categories-save', {
+        sub_directory_ids: formData.chosenDirectories,
+        space_category_ids: formData.spaceCategories,
+        supplier_category_ids: formData.supplierCategories
+      });
+      if (catError) throw new Error(catError.message || 'Could not save categories');
 
       // Also update Memberstack to mark onboarding complete
       await window.$memberstackDom.updateMember({
@@ -1506,6 +1495,7 @@
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
           'apikey': SUPABASE_ANON_KEY,
+          'X-Member-Token': (typeof window.$memberstackDom?.getMemberCookie === 'function' ? await window.$memberstackDom.getMemberCookie() : '') || '',
         },
         body: JSON.stringify({
           type: 'UPDATE',

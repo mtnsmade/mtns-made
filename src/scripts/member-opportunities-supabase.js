@@ -11,6 +11,30 @@
   const SUPABASE_URL = 'https://epszwomtxkpjegbjbixr.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH';
 
+  // Calls an edge function that checks the Memberstack login server-side.
+  // Throws on a non-2xx reply (the error carries .status).
+  async function memberFn(name, payload) {
+    const ms = window.$memberstackDom;
+    const token = (ms && typeof ms.getMemberCookie === 'function' ? await ms.getMemberCookie() : '') || '';
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        'apikey': SUPABASE_ANON_KEY,
+        'X-Member-Token': token
+      },
+      body: JSON.stringify(payload)
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.success === false) {
+      const err = new Error(body.error || `${name} failed`);
+      err.status = res.status;
+      throw err;
+    }
+    return body;
+  }
+
   const OPPORTUNITY_TYPES = [
     { value: 'job', label: 'Job / Employment' },
     { value: 'commission', label: 'Commission' },
@@ -131,16 +155,9 @@
     return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').substring(0, 100);
   }
 
+  // The server picks the final unique slug when the listing is saved.
   async function generateUniqueSlug(name) {
-    const baseSlug = createSlugBase(name);
-    const { data: existing } = await supabase.from('opportunities').select('slug').eq('slug', baseSlug).maybeSingle();
-    if (!existing) return baseSlug;
-    const { data: similar } = await supabase.from('opportunities').select('slug').like('slug', `${baseSlug}-%`);
-    const existingSlugs = new Set((similar || []).map(o => o.slug));
-    existingSlugs.add(baseSlug);
-    let counter = 2;
-    while (existingSlugs.has(`${baseSlug}-${counter}`)) counter++;
-    return `${baseSlug}-${counter}`;
+    return createSlugBase(name);
   }
 
   function formatUrl(url) {
@@ -219,90 +236,41 @@
   }
 
   async function loadOpportunities() {
-    const { data, error } = await supabase
-      .from('opportunities')
-      .select('*')
-      .eq('memberstack_id', currentMember.id)
-      .order('created_at', { ascending: false });
-    if (error) { console.error('Error loading opportunities:', error); throw error; }
-    return data || [];
+    try {
+      const body = await memberFn('manage-opportunity', { action: 'member-list' });
+      return body.opportunities || [];
+    } catch (error) {
+      console.error('Error loading opportunities:', error);
+      throw error;
+    }
   }
 
   async function createOpportunity(data) {
-    const { data: result, error } = await supabase.from('opportunities').insert([data]).select().single();
-    if (error) { console.error('Error creating opportunity:', error); throw error; }
-    return result;
+    try {
+      const body = await memberFn('manage-opportunity', { action: 'member-save', fields: data });
+      return body.opportunity;
+    } catch (error) {
+      console.error('Error creating opportunity:', error);
+      throw error;
+    }
   }
 
   async function updateOpportunity(id, data) {
-    const { data: result, error } = await supabase.from('opportunities').update(data).eq('id', id).select().single();
-    if (error) { console.error('Error updating opportunity:', error); throw error; }
-    return result;
+    try {
+      const body = await memberFn('manage-opportunity', { action: 'member-save', id, fields: data });
+      return body.opportunity;
+    } catch (error) {
+      console.error('Error updating opportunity:', error);
+      throw error;
+    }
   }
 
   async function deleteOpportunity(id) {
-    // If the opportunity is published (has webflow_id), archive it in Webflow first
-    const opp = opportunities.find(o => o.id === id);
-    if (opp?.webflow_id) {
-      try {
-        const ms = window.$memberstackDom;
-        const token = (typeof ms?.getMemberCookie === 'function' ? await ms.getMemberCookie() : '') || '';
-        await fetch(`${SUPABASE_URL}/functions/v1/manage-opportunity`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-            'apikey': SUPABASE_ANON_KEY,
-            'X-Member-Token': token,
-          },
-          body: JSON.stringify({ opportunityId: id, action: 'reject' }),
-        });
-      } catch (err) {
-        console.warn('Webflow cleanup failed, proceeding with delete:', err);
-      }
-    }
-
-    const { error } = await supabase.from('opportunities').delete().eq('id', id);
-    if (error) { console.error('Error deleting opportunity:', error); throw error; }
-  }
-
-  // ============================================
-  // ACTIVITY LOGGING
-  // ============================================
-
-  async function logActivity(activityType, entity = null) {
     try {
-      const payload = { memberstack_id: currentMember.id, activity_type: activityType };
-      if (entity) { payload.entity_type = 'opportunity'; payload.entity_id = entity.id || null; payload.entity_name = entity.name || null; }
-      await fetch(`${SUPABASE_URL}/functions/v1/log-activity`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON_KEY}`, 'apikey': SUPABASE_ANON_KEY },
-        body: JSON.stringify(payload),
-      });
+      await memberFn('manage-opportunity', { action: 'member-delete', id });
     } catch (error) {
-      console.warn('Failed to log activity:', error);
-    }
-  }
-
-  async function notifyAdminSubmission(opp, isUpdate = false) {
-    try {
-      const memberName = currentMember.customFields?.['first-name']
-        ? `${currentMember.customFields['first-name']} ${currentMember.customFields['last-name'] || ''}`.trim()
-        : currentMember.auth?.email || 'Unknown Member';
-
-      await fetch(`${SUPABASE_URL}/functions/v1/notify-opportunity-submission`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON_KEY}`, 'apikey': SUPABASE_ANON_KEY },
-        body: JSON.stringify({
-          opportunityName: opp.name,
-          opportunityType: getTypeLabel(opp.opportunity_type),
-          memberName,
-          memberEmail: currentMember.auth?.email || '',
-          isUpdate,
-        }),
-      });
-    } catch (error) {
-      console.warn('Failed to notify admin:', error);
+      console.error('Error deleting opportunity:', error);
+      throw error;
     }
   }
 
@@ -617,12 +585,10 @@
       let saved;
       if (isEdit) {
         saved = await updateOpportunity(existingOpp.id, oppData);
-        await logActivity('opportunity_update', { id: saved.id, name: saved.name });
         const idx = opportunities.findIndex(o => o.id === existingOpp.id);
         if (idx > -1) opportunities[idx] = saved;
       } else {
         saved = await createOpportunity(oppData);
-        await logActivity('opportunity_submit', { id: saved.id, name: saved.name });
         opportunities.unshift(saved);
       }
 
@@ -630,8 +596,7 @@
       modal.remove();
       renderOpportunities(wrapper);
 
-      // Notify admin (fire and forget)
-      notifyAdminSubmission(saved, isEdit).catch(err => console.warn('Admin notification failed:', err));
+      // The server has already notified the admins of the submission.
 
       alert(isEdit
         ? 'Your listing has been updated and submitted for review.'
