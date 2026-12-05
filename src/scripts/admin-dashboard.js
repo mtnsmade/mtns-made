@@ -1271,23 +1271,17 @@ MTNS MADE Team`;
     // table itself never rendered a single published row. Found 2026-08-12:
     // 46 pending events (many months-old) were crowding out all 47 published
     // ones, including same-day member submissions already approved.
-    const cols = 'id, name, slug, memberstack_id, member_contact_email, is_draft, is_archived, webflow_id, created_at';
-    const [{ data: pending, error: pendingError }, { data: published, error: publishedError }] = await Promise.all([
-      supabase.from('events').select(cols).eq('is_draft', true).order('created_at', { ascending: false }).limit(50),
-      supabase.from('events').select(cols).eq('is_draft', false).order('created_at', { ascending: false }).limit(50),
-    ]);
-
-    if (pendingError || publishedError) {
-      console.error('Error loading recent events:', pendingError || publishedError);
+    try {
+      return await adminData('events-recent');
+    } catch (error) {
+      if (error instanceof StaffAuthError) throw error;
+      console.error('Error loading recent events:', error);
       return [];
     }
-    return [...(pending || []), ...(published || [])];
   }
 
   async function loadEventStats() {
-    const { data: all } = await supabase
-      .from('events')
-      .select('id, is_draft, is_archived, webflow_id');
+    const all = await adminData('events-stats').catch(() => null);
 
     const total = all?.length || 0;
     const pending = all?.filter(e => e.is_draft && !e.is_archived).length || 0;
@@ -1299,17 +1293,14 @@ MTNS MADE Team`;
   async function loadRecentOpportunities() {
     // Same fix as loadRecentEvents above - see its comment for why a single
     // shared-limit query across both statuses is wrong.
-    const cols = 'id, name, slug, memberstack_id, member_contact_email, opportunity_type, is_draft, is_archived, webflow_id, created_at';
-    const [{ data: pending, error: pendingError }, { data: published, error: publishedError }] = await Promise.all([
-      supabase.from('opportunities').select(cols).eq('is_draft', true).order('created_at', { ascending: false }).limit(50),
-      supabase.from('opportunities').select(cols).eq('is_draft', false).order('created_at', { ascending: false }).limit(50),
-    ]);
-
-    if (pendingError || publishedError) {
-      console.error('Error loading recent opportunities:', pendingError || publishedError);
+    let opps;
+    try {
+      opps = await adminData('opportunities-recent');
+    } catch (error) {
+      if (error instanceof StaffAuthError) throw error;
+      console.error('Error loading recent opportunities:', error);
       return [];
     }
-    const opps = [...(pending || []), ...(published || [])];
 
     // Enrich with member names
     const ids = [...new Set(opps.map(o => o.memberstack_id).filter(Boolean))];
@@ -1327,9 +1318,7 @@ MTNS MADE Team`;
   }
 
   async function loadOpportunityStats() {
-    const { data: all } = await supabase
-      .from('opportunities')
-      .select('id, is_draft, is_archived');
+    const all = await adminData('opportunities-stats').catch(() => null);
 
     const total = all?.length || 0;
     const pending = all?.filter(o => o.is_draft && !o.is_archived).length || 0;
@@ -1339,38 +1328,25 @@ MTNS MADE Team`;
   }
 
   async function loadRecentProjects() {
-    const { data, error } = await supabase
-      .from('projects')
-      .select(`
-        id, name, slug, member_id, webflow_id, is_draft, is_deleted,
-        created_at, updated_at
-      `)
-      .eq('is_deleted', false)
-      .order('updated_at', { ascending: false })
-      .limit(15);
-
-    if (error) {
+    try {
+      return await adminData('projects-recent') || [];
+    } catch (error) {
+      if (error instanceof StaffAuthError) throw error;
       console.error('Error loading recent projects:', error);
       return [];
     }
-    return data || [];
   }
 
   async function loadRecentActivity() {
-    const { data, error } = await supabase
-      .from('activity_log')
-      .select(`
-        id, member_id, memberstack_id, activity_type, description,
-        entity_type, entity_id, entity_name,
-        member_webflow_url, entity_webflow_url, created_at
-      `)
-      .order('created_at', { ascending: false })
-      .limit(50);
-
-    if (error) {
+    let data;
+    try {
+      data = await adminData('activity-recent');
+    } catch (error) {
+      if (error instanceof StaffAuthError) throw error;
       console.error('Error loading recent activity:', error);
       return [];
     }
+    data = data || [];
 
     // Enrich with member names and profile images
     const memberIds = [...new Set(data.filter(a => a.member_id).map(a => a.member_id))];
@@ -1505,12 +1481,10 @@ MTNS MADE Team`;
       sendBtn.textContent = 'Sending...';
 
       try {
-        // Call the send-email Edge Function (no auth required - deployed with --no-verify-jwt)
+        // Call the send-email Edge Function (staff login required)
         const response = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
+          headers: await staffHeaders(),
           body: JSON.stringify({
             to: to,
             subject: subject,
@@ -1678,18 +1652,6 @@ MTNS MADE Team`;
     return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').substring(0, 100);
   }
 
-  async function generateUniqueOpportunitySlug(name) {
-    const baseSlug = createOpportunitySlugBase(name);
-    const { data: existing } = await supabase.from('opportunities').select('slug').eq('slug', baseSlug).maybeSingle();
-    if (!existing) return baseSlug;
-    const { data: similar } = await supabase.from('opportunities').select('slug').like('slug', `${baseSlug}-%`);
-    const existingSlugs = new Set((similar || []).map(o => o.slug));
-    existingSlugs.add(baseSlug);
-    let counter = 2;
-    while (existingSlugs.has(`${baseSlug}-${counter}`)) counter++;
-    return `${baseSlug}-${counter}`;
-  }
-
   const OPPORTUNITY_TYPE_LABELS = {
     'job': 'Job / Employment',
     'commission': 'Commission',
@@ -1780,10 +1742,8 @@ MTNS MADE Team`;
       saveBtn.textContent = 'Creating...';
 
       try {
-        const slug = await generateUniqueOpportunitySlug(name);
         const payload = {
           name,
-          slug,
           opportunity_type,
           organization: modal.querySelector('#modal-opp-org').value.trim() || null,
           contact_name: modal.querySelector('#modal-opp-contact-name').value.trim() || null,
@@ -1792,17 +1752,10 @@ MTNS MADE Team`;
           criteria: modal.querySelector('#modal-opp-criteria').value.trim() || null,
           opportunity_url: modal.querySelector('#modal-opp-url').value.trim() || null,
           closing_date: modal.querySelector('#modal-opp-closing-date').value || null,
-          is_draft: true,
-          is_archived: false,
         };
 
-        const { data: created, error } = await supabase
-          .from('opportunities')
-          .insert(payload)
-          .select('id')
-          .single();
-
-        if (error) throw error;
+        // The server adds the slug and keeps the listing a draft until published.
+        const created = await adminData('opportunity-create', { fields: payload });
 
         // Reuse the existing, tested approve flow to sync to Webflow and publish.
         saveBtn.textContent = 'Publishing...';
@@ -1851,11 +1804,8 @@ MTNS MADE Team`;
     modal.querySelector('.modal-close').addEventListener('click', () => modal.remove());
     modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
 
-    const { data: event, error } = await supabase
-      .from('events')
-      .select('*')
-      .eq('id', eventId)
-      .single();
+    let event = null, error = null;
+    try { event = await adminData('event-get', { id: eventId }); } catch (e) { error = e; }
 
     if (error || !event) {
       modal.querySelector('.modal-body').innerHTML = '<div style="padding: 24px; color: #dc3545;">Failed to load event details.</div>';
@@ -1921,11 +1871,8 @@ MTNS MADE Team`;
     modal.querySelector('.modal-close').addEventListener('click', () => modal.remove());
     modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
 
-    const { data: opp, error } = await supabase
-      .from('opportunities')
-      .select('*')
-      .eq('id', opportunityId)
-      .single();
+    let opp = null, error = null;
+    try { opp = await adminData('opportunity-get', { id: opportunityId }); } catch (e) { error = e; }
 
     if (error || !opp) {
       modal.querySelector('.modal-body').innerHTML = '<div style="padding: 24px; color: #dc3545;">Failed to load opportunity details.</div>';
@@ -2890,11 +2837,14 @@ MTNS MADE Team`;
   const SUPPORT_ARCHIVED_STATUSES = new Set(['complete', 'stalled']);
 
   async function loadSupportTasks() {
-    const { data, error } = await supabase
-      .from('support_tasks')
-      .select('*, support_task_comments(*)')
-      .order('created_at', { ascending: false });
-    if (error) { console.error('loadSupportTasks:', error); return []; }
+    let data;
+    try {
+      data = await adminData('support-tasks-list');
+    } catch (error) {
+      if (error instanceof StaffAuthError) throw error;
+      console.error('loadSupportTasks:', error);
+      return [];
+    }
     (data || []).forEach(t => t.support_task_comments?.sort((a, b) => new Date(a.created_at) - new Date(b.created_at)));
     return data || [];
   }
@@ -2959,11 +2909,8 @@ MTNS MADE Team`;
     if (!root) return;
     root.innerHTML = '<div style="padding:20px;color:#888;font-size:13px;">Loading...</div>';
 
-    const { data: sops, error } = await supabase
-      .from('sops')
-      .select('*')
-      .order('category', { ascending: true })
-      .order('title', { ascending: true });
+    let sops = null, error = null;
+    try { sops = await adminData('sops-list'); } catch (e) { error = e; }
 
     if (error) {
       root.innerHTML = `<div class="empty-state" style="padding:40px 20px;">Error loading SOPs: ${escHtml(error.message)}</div>`;
@@ -3132,7 +3079,7 @@ MTNS MADE Team`;
           e.stopPropagation();
           // We need the full task with comments — trigger a fresh load for this task
           const taskId = el.dataset.taskId;
-          supabase.from('support_tasks').select('*, support_task_comments(*)').eq('id', taskId).single().then(({ data: t }) => {
+          adminData('support-task-get', { id: taskId }).catch(() => null).then((t) => {
             if (t) {
               t.support_task_comments?.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
               showTaskDetailModal(t);
@@ -3294,26 +3241,25 @@ MTNS MADE Team`;
         addBtn.disabled = true;
         addBtn.textContent = 'Saving...';
 
-        let imageUrl = null;
-        if (fileInput?.files?.[0]) {
-          const file = fileInput.files[0];
-          const ext = file.name.split('.').pop() || 'png';
-          const path = `${task.id}/${Date.now()}.${ext}`;
-          const { error: uploadError } = await supabase.storage
-            .from('support-screenshots')
-            .upload(path, file, { contentType: file.type });
-          if (!uploadError) {
-            const { data: urlData } = supabase.storage.from('support-screenshots').getPublicUrl(path);
-            imageUrl = urlData?.publicUrl || null;
+        let imagePath = null;
+        try {
+          if (fileInput?.files?.[0]) {
+            const file = fileInput.files[0];
+            const ext = file.name.split('.').pop() || 'png';
+            // The server signs an upload for this task's folder in the private bucket.
+            const signed = await adminData('support-screenshot-sign', { task_id: task.id, ext });
+            const { error: uploadError } = await supabase.storage
+              .from('support-screenshots')
+              .uploadToSignedUrl(signed.path, signed.token, file, { contentType: file.type || undefined });
+            if (!uploadError) imagePath = signed.path;
           }
+          await adminData('support-comment-add', { task_id: task.id, body: text, image_path: imagePath });
+        } catch (err) {
+          alert('Error saving comment: ' + err.message);
+          addBtn.disabled = false;
+          addBtn.textContent = 'Add Comment';
+          return;
         }
-
-        await supabase.from('support_task_comments').insert({
-          task_id: task.id,
-          author: 'Racket',
-          body: text,
-          image_url: imageUrl,
-        });
         modal.remove();
         await sendTaskNotification('comment', task, text);
         await initSupportTracker();
@@ -3322,7 +3268,7 @@ MTNS MADE Team`;
   }
 
   async function updateTaskStatus(taskId, newStatus, task) {
-    await supabase.from('support_tasks').update({ status: newStatus }).eq('id', taskId);
+    await adminData('support-task-update', { id: taskId, fields: { status: newStatus } });
 
     if (newStatus === 'feedback_needed') {
       await sendTaskNotification('feedback_needed', task || { id: taskId, title: '(task)', status: newStatus });
@@ -3397,7 +3343,7 @@ MTNS MADE Team`;
     try {
       await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await staffHeaders(),
         body: JSON.stringify({ to, cc, subject, text: body, html: bodyHtml || body.replace(/\n/g, '<br>') }),
       });
 
@@ -3426,7 +3372,7 @@ MTNS MADE Team`;
           const memberBodyHtml = `Hi ${escHtml(firstName)},<br><br>We wanted to let you know that your support request has been resolved.<br><br>Request: ${escHtml(task.title)}${noteHtml}<br><br>If you have any further questions or need anything else, feel free to reach out at hello@mtnsmade.com.au.<br><br>Thanks,<br>The MTNS MADE Team`;
           await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: await staffHeaders(),
             body: JSON.stringify({ to: memberEmail, cc: 'hello@mtnsmade.com.au', subject: memberSubject, text: memberBody, html: memberBodyHtml }),
           });
         }
@@ -3555,7 +3501,8 @@ MTNS MADE Team`;
         member_profile_url: modal.querySelector('#st-member-url').value || null,
       };
 
-      const { data: newTask, error } = await supabase.from('support_tasks').insert(payload).select().single();
+      let newTask = null, error = null;
+      try { newTask = await adminData('support-task-create', { fields: payload }); } catch (e) { error = e; }
 
       if (error) {
         alert('Error creating task: ' + error.message);
@@ -3676,8 +3623,7 @@ MTNS MADE Team`;
       const delBtn = modal.querySelector('#et-delete');
       delBtn.disabled = true;
       delBtn.textContent = 'Deleting...';
-      await supabase.from('support_task_comments').delete().eq('task_id', task.id);
-      await supabase.from('support_tasks').delete().eq('id', task.id);
+      await adminData('support-task-delete', { id: task.id }).catch(err => alert('Error deleting: ' + err.message));
       modal.remove();
       await initSupportTracker();
     });
@@ -3704,7 +3650,8 @@ MTNS MADE Team`;
         member_name:        memberName,
         member_profile_url: modal.querySelector('#et-member-url').value || null,
       };
-      const { error } = await supabase.from('support_tasks').update(updates).eq('id', task.id);
+      let error = null;
+      try { await adminData('support-task-update', { id: task.id, fields: updates }); } catch (e) { error = e; }
 
       if (error) {
         alert('Error saving: ' + error.message);

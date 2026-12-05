@@ -22,7 +22,10 @@
  *    enquiry, or one of our own inboxes. That turns a global spam relay into a
  *    closed loop over addresses we already hold.
  *
- * KNOWN RESIDUAL RISK: browser mode is still unauthenticated, so an attacker can
+ * UPDATE: browser mode now needs a staff login (X-Member-Token, checked with
+ * verifyStaff); the recipient rule above still applies on top of that.
+ *
+ * (Earlier note, now out of date:) browser mode was unauthenticated, so an attacker can
  * still send arbitrary *content* to a known member from hello@. Closing that
  * needs real admin/member identity on the edge functions (there is none today -
  * admin-dashboard.js has no auth at all) and is tracked as follow-up work. Do
@@ -32,6 +35,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { sendEmail } from '../_shared/gmail.ts';
+import { verifyStaff, authErrorResponse } from '../_shared/auth.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -51,7 +55,7 @@ const INTERNAL_RECIPIENTS = new Set([
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey, x-client-info, x-internal-secret',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey, x-client-info, x-internal-secret, x-member-token',
 };
 
 /** Length-safe constant-time compare, so the secret can't be recovered by timing. */
@@ -145,6 +149,14 @@ serve(async (req) => {
       INTERNAL_FN_SECRET.length > 0 && constantTimeEqual(presented, INTERNAL_FN_SECRET);
 
     if (!isInternal) {
+      // A browser (the admin dashboard) must be a logged-in staff member.
+      try {
+        await verifyStaff(req);
+      } catch (err) {
+        const denied = authErrorResponse(err, corsHeaders);
+        if (denied) return denied;
+        throw err;
+      }
       const recipients = normaliseRecipients(body.to).concat(normaliseRecipients(body.cc ?? []));
       if (recipients.length === 0) {
         return new Response(

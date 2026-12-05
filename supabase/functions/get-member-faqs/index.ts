@@ -74,7 +74,7 @@ serve(async (req) => {
   } catch (error) {
     console.error('get-member-faqs error:', error);
     return new Response(
-      JSON.stringify({ success: false, error: error instanceof Error ? error.message : String(error) }),
+      JSON.stringify({ success: false, error: 'Could not load FAQs' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
