@@ -26,11 +26,16 @@ function fieldsOf(body: Record<string, unknown>): Record<string, unknown> {
   return f as Record<string, unknown>;
 }
 
+// An event leaves the site at its end date, but never more than this many days
+// from now (same rule the member page used before this moved to the server).
+const MAX_EXPIRY_DAYS = 90;
+
 function expiryFor(endOrStart: string | null): string | null {
   if (!endOrStart) return null;
-  const d = new Date(endOrStart);
-  d.setDate(d.getDate() + 1);
-  return d.toISOString();
+  const end = new Date(endOrStart);
+  const maxExpiry = new Date();
+  maxExpiry.setDate(maxExpiry.getDate() + MAX_EXPIRY_DAYS);
+  return (end > maxExpiry ? maxExpiry : end).toISOString();
 }
 
 // ---------------------------------------------------------------- events
