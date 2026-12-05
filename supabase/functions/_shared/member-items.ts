@@ -136,9 +136,15 @@ export async function handleMemberEvent(supabase: Db, member: VerifiedMember, bo
 
 // ---------------------------------------------------------- opportunities
 
-const OPPORTUNITY_TYPES = new Set([
-  'job', 'commission', 'collaboration', 'call-for-entries', 'residency', 'volunteer',
-]);
+const OPPORTUNITY_LABELS: Record<string, string> = {
+  'job': 'Job / Employment',
+  'commission': 'Commission',
+  'collaboration': 'Collaboration',
+  'call-for-entries': 'Call for Entries',
+  'residency': 'Residency / Fellowship',
+  'volunteer': 'Volunteer',
+};
+const OPPORTUNITY_TYPES = new Set(Object.keys(OPPORTUNITY_LABELS));
 
 export async function handleMemberOpportunity(
   supabase: Db,
@@ -209,7 +215,7 @@ export async function handleMemberOpportunity(
       if (body.notifyAdmin !== false) {
         await notifyAdmins(SUPABASE_URL, 'notify-opportunity-submission', {
           opportunityName: saved.name,
-          opportunityType: saved.opportunity_type || '',
+          opportunityType: OPPORTUNITY_LABELS[saved.opportunity_type] || '',
           memberName: memberDisplayName(member),
           memberEmail: member.email || '',
           isUpdate: !!existing,
