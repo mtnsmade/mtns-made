@@ -1,4 +1,4 @@
-(function(){const g="https://epszwomtxkpjegbjbixr.supabase.co",l="[old-key-removed]";let u=null,o=[];const f=`
+(function(){const g="https://epszwomtxkpjegbjbixr.supabase.co",l="sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH";let u=null,o=[];const f=`
     .messages-section {
       font-family: inherit;
     }

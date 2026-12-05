@@ -1,4 +1,4 @@
-(function(){const D="https://epszwomtxkpjegbjbixr.supabase.co",$="[old-key-removed]";let p,b=[],u=[],g={},l=new Set;const q=`
+(function(){const D="https://epszwomtxkpjegbjbixr.supabase.co",$="sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH";let p,b=[],u=[],g={},l=new Set;const q=`
     .directory-filters {
       margin-bottom: 32px;
     }

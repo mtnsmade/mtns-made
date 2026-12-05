@@ -17,7 +17,7 @@ const fs = require('fs');
 
 const CONFIG = {
   supabaseUrl: process.env.SUPABASE_URL || 'https://epszwomtxkpjegbjbixr.supabase.co',
-  supabaseKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '[old-key-removed]',
+  supabaseKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
 
   memberstackCsv: '/Users/paulmosig/Downloads/member-export-2026-02-06T05-35-58-410Z.csv',
 

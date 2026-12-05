@@ -13,7 +13,7 @@
   'use strict';
 
   const SUPABASE_URL = 'https://epszwomtxkpjegbjbixr.supabase.co';
-  const SUPABASE_ANON_KEY = '[old-key-removed]';
+  const SUPABASE_ANON_KEY = 'sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH';
 
   let supabase;
   let currentDirectory = null;

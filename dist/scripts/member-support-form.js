@@ -1,4 +1,4 @@
-(function(){const p="https://epszwomtxkpjegbjbixr.supabase.co",n="[old-key-removed]";let i=null;const h=`
+(function(){const p="https://epszwomtxkpjegbjbixr.supabase.co",n="sb_publishable_567NLTP3qU8_ONMFs44eow_WoNrIlCH";let i=null;const h=`
     .support-form-section {
       font-family: inherit;
     }
