@@ -4,6 +4,7 @@
  */
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { requireInternal, authErrorResponse } from '../_shared/auth.ts';
 import { sendEmail, FROM_SUPPORT } from '../_shared/gmail.ts';
 
 const ADMIN_EMAIL = Deno.env.get('ADMIN_EMAIL') || 'support@mtnsmade.com.au';
@@ -20,6 +21,10 @@ interface OpportunitySubmissionRequest {
   isUpdate?: boolean;
 }
 
+function esc(v: unknown): string {
+  return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -27,6 +32,13 @@ const corsHeaders = {
 };
 
 serve(async (req) => {
+  try {
+    requireInternal(req);
+  } catch (err) {
+    const denied = authErrorResponse(err, corsHeaders);
+    if (denied) return denied;
+    throw err;
+  }
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
@@ -62,14 +74,14 @@ serve(async (req) => {
     </p>
     <div style="background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 20px; margin-bottom: 20px;">
       <p style="margin: 0 0 10px 0; color: #333;">
-        <strong>Opportunity:</strong> ${body.opportunityName}
+        <strong>Opportunity:</strong> ${esc(body.opportunityName)}
       </p>
-      ${body.opportunityType ? `<p style="margin: 0 0 10px 0; color: #333;"><strong>Type:</strong> ${body.opportunityType}</p>` : ''}
+      ${body.opportunityType ? `<p style="margin: 0 0 10px 0; color: #333;"><strong>Type:</strong> ${esc(body.opportunityType)}</p>` : ''}
       <p style="margin: 0 0 10px 0; color: #333;">
-        <strong>Submitted by:</strong> ${body.memberName}
+        <strong>Submitted by:</strong> ${esc(body.memberName)}
       </p>
       <p style="margin: 0; color: #333;">
-        <strong>Email:</strong> ${body.memberEmail}
+        <strong>Email:</strong> ${esc(body.memberEmail)}
       </p>
     </div>
     <div style="text-align: center; margin: 30px 0;">

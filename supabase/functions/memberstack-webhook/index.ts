@@ -44,6 +44,7 @@ async function logActivity(memberstackId: string, activityType: string): Promise
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'x-internal-secret': Deno.env.get('INTERNAL_FN_SECRET') || '',
       },
       body: JSON.stringify({
         memberstack_id: memberstackId,

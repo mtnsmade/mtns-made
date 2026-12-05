@@ -10,6 +10,8 @@
  * POST { action: 'ensure' }              own row, creating it if missing
  * POST { action: 'save', fields }        update own row (allowlisted fields)
  * POST { action: 'slug-check', slug }    { available } for this member
+ * POST { action: 'categories-save', sub_directory_ids?, space_category_ids?, supplier_category_ids? }
+ *                                        replace the member's own category links
  *
  * Email, Memberstack id, membership type and profile_completed_at are set
  * here from the verified login, never taken from the request.
@@ -42,6 +44,15 @@ const TEXT_FIELDS = [
 ];
 const BOOL_FIELDS = ['show_address', 'show_opening_hours', 'is_creative_space', 'is_supplier', 'profile_complete'];
 const MAX_TEXT = 10000;
+
+// Category link tables a member manages for themselves: request key, join table,
+// column, reference table the ids must exist in.
+const CATEGORY_LINKS = [
+  { key: 'sub_directory_ids', table: 'member_sub_directories', column: 'sub_directory_id', ref: 'sub_directories' },
+  { key: 'space_category_ids', table: 'member_space_categories', column: 'space_category_id', ref: 'creative_space_categories' },
+  { key: 'supplier_category_ids', table: 'member_supplier_categories', column: 'supplier_category_id', ref: 'supplier_categories' },
+] as const;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -154,6 +165,39 @@ serve(async (req) => {
           .eq('memberstack_id', member.id);
         if (error) throw error;
         return json({ member: await getOwn() });
+      }
+
+      case 'categories-save': {
+        const existing = await getOwn();
+        if (!existing) return json({ error: 'member not found' }, 404);
+
+        // Check everything first so a bad request changes nothing.
+        const plans: { table: string; column: string; ids: string[] }[] = [];
+        for (const link of CATEGORY_LINKS) {
+          if (!(link.key in body)) continue;
+          const raw = body[link.key];
+          if (!Array.isArray(raw) || raw.length > 200) return json({ error: 'invalid ' + link.key }, 400);
+          const ids = [...new Set(raw)] as string[];
+          if (!ids.every((v) => typeof v === 'string' && UUID_RE.test(v))) return json({ error: 'invalid ' + link.key }, 400);
+          if (ids.length) {
+            const { data: found, error: refError } = await supabase.from(link.ref).select('id').in('id', ids);
+            if (refError) throw refError;
+            if ((found || []).length !== ids.length) return json({ error: 'unknown category in ' + link.key }, 400);
+          }
+          plans.push({ table: link.table, column: link.column, ids });
+        }
+
+        for (const plan of plans) {
+          const { error: delError } = await supabase.from(plan.table).delete().eq('member_id', existing.id);
+          if (delError) throw delError;
+          if (plan.ids.length) {
+            const { error: insError } = await supabase
+              .from(plan.table)
+              .insert(plan.ids.map((id) => ({ member_id: existing.id, [plan.column]: id })));
+            if (insError) throw insError;
+          }
+        }
+        return json({ ok: true });
       }
 
       default:

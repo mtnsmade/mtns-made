@@ -10,6 +10,8 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { verifyMember, isStaffMember, isInternalCall, authErrorResponse } from '../_shared/auth.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { sendEmail, FROM_HELLO } from '../_shared/gmail.ts';
+import { handleMemberEvent } from '../_shared/member-items.ts';
+import { BadRequest, jsonResponse } from '../_shared/owner.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -18,7 +20,7 @@ const SITE_URL = 'https://www.mtnsmade.com.au';
 
 interface ManageEventRequest {
   eventId: string;
-  action: 'approve' | 'reject';
+  action: 'approve' | 'reject' | string;
   rejectionReason?: string;
 }
 
@@ -37,7 +39,7 @@ async function logActivity(memberstackId: string, activityType: string, entityId
   try {
     await fetch(`${SUPABASE_URL}/functions/v1/log-activity`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-internal-secret': Deno.env.get('INTERNAL_FN_SECRET') || '' },
       body: JSON.stringify({
         memberstack_id: memberstackId,
         activity_type: activityType,
@@ -235,6 +237,25 @@ serve(async (req) => {
 
   try {
     const body: ManageEventRequest = await req.json();
+
+    // A member managing their own events: list, save (create or update) and delete.
+    // The caller must be a verified member; every query is scoped to their own id.
+    if (typeof body.action === 'string' && body.action.startsWith('member-')) {
+      let member;
+      try {
+        member = await verifyMember(req);
+      } catch (err) {
+        const denied = authErrorResponse(err, corsHeaders);
+        if (denied) return denied;
+        throw err;
+      }
+      try {
+        return await handleMemberEvent(getSupabaseClient(), member, body as unknown as Record<string, unknown>);
+      } catch (err) {
+        if (err instanceof BadRequest) return jsonResponse({ success: false, error: err.message }, 400);
+        throw err;
+      }
+    }
 
     if (!body.eventId || !body.action) {
       return new Response(
