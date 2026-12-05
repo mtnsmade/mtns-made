@@ -3,6 +3,7 @@
 // Can be triggered manually or via cron job
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { requireInternal, authErrorResponse } from '../_shared/auth.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { sendEmail, FROM_SUPPORT } from '../_shared/gmail.ts';
 import { hasActivePlan, resolveMembershipTypeId, getMembershipPaymentState, PAYMENT_GRACE_DAYS } from '../_shared/memberstack.ts';
@@ -844,6 +845,13 @@ async function sendAlertEmail(report: ConsistencyReport): Promise<void> {
 
 // Main handler
 serve(async (req: Request) => {
+  try {
+    requireInternal(req);
+  } catch (err) {
+    const denied = authErrorResponse(err, {});
+    if (denied) return denied;
+    throw err;
+  }
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
