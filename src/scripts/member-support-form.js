@@ -131,6 +131,73 @@
       color: #666;
       font-size: 14px;
     }
+    .support-ticket-toggle {
+      display: block;
+      width: 100%;
+      background: none;
+      border: none;
+      padding: 0;
+      margin: 0;
+      text-align: left;
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+    .support-ticket-toggle:focus-visible {
+      outline: 2px solid #333;
+      outline-offset: 4px;
+      border-radius: 4px;
+    }
+    .support-ticket-more {
+      font-size: 12px;
+      color: #666;
+      margin-top: 6px;
+      text-decoration: underline;
+    }
+    .support-ticket-detail {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid #eee;
+      font-size: 14px;
+      line-height: 1.6;
+      color: #444;
+    }
+    .support-ticket-detail[hidden] {
+      display: none;
+    }
+    .support-ticket-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #888;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin: 0 0 6px 0;
+    }
+    .support-ticket-description {
+      white-space: pre-wrap;
+      margin: 0 0 16px 0;
+    }
+    .support-ticket-reply {
+      background: #f7f7f7;
+      border-left: 3px solid #333;
+      border-radius: 4px;
+      padding: 10px 14px;
+      margin-bottom: 10px;
+    }
+    .support-ticket-reply-meta {
+      font-size: 12px;
+      color: #888;
+      margin-bottom: 4px;
+    }
+    .support-ticket-reply-body {
+      white-space: pre-wrap;
+    }
+    .support-ticket-reply img {
+      max-width: 100%;
+      border-radius: 4px;
+      margin-top: 8px;
+      display: block;
+    }
 
     .support-faq {
       margin-top: 32px;
@@ -217,6 +284,21 @@
     const div = document.createElement('div');
     div.textContent = text;
     return div.innerHTML;
+  }
+
+  async function callTicketFunction(payload) {
+    const token = (typeof window.$memberstackDom?.getMemberCookie === 'function' ? await window.$memberstackDom.getMemberCookie() : '') || '';
+    const response = await fetch(`${SUPABASE_URL}/functions/v1/submit-support-ticket`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        'apikey': SUPABASE_ANON_KEY,
+        'X-Member-Token': token,
+      },
+      body: JSON.stringify(payload),
+    });
+    return response.json();
   }
 
   async function init() {
@@ -329,21 +411,10 @@
     if (!ticketsContainer) return;
 
     try {
-      const response = await fetch(`${SUPABASE_URL}/functions/v1/submit-support-ticket`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-          'apikey': SUPABASE_ANON_KEY,
-          'X-Member-Token': (typeof window.$memberstackDom?.getMemberCookie === 'function' ? await window.$memberstackDom.getMemberCookie() : '') || '',
-        },
-        body: JSON.stringify({
-          mode: 'list',
-          memberstackId: currentMember.id,
-        }),
+      const result = await callTicketFunction({
+        mode: 'list',
+        memberstackId: currentMember.id,
       });
-
-      const result = await response.json();
       if (!result.success) throw new Error(result.error || 'Failed to load tickets');
 
       renderTickets(ticketsContainer, result.tickets || []);
@@ -391,6 +462,10 @@
     }
   }
 
+  function formatDate(value) {
+    return new Date(value).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
   function renderTickets(container, tickets) {
     if (tickets.length === 0) {
       container.innerHTML = '<p class="support-tickets-empty">You haven\'t submitted any support tickets yet.</p>';
@@ -398,18 +473,67 @@
     }
 
     container.innerHTML = tickets.map(ticket => {
-      const date = new Date(ticket.created_at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
       const statusLabel = STATUS_LABELS[ticket.status] || ticket.status;
+      const detailId = `support-ticket-detail-${escapeHtml(ticket.id)}`;
       return `
         <div class="support-ticket-item">
-          <div class="support-ticket-header">
-            <p class="support-ticket-title">${escapeHtml(ticket.title)}</p>
-            <span class="support-ticket-status">${escapeHtml(statusLabel)}</span>
-          </div>
-          <div class="support-ticket-date">Submitted ${date}</div>
+          <button type="button" class="support-ticket-toggle" data-ticket-id="${escapeHtml(ticket.id)}" aria-expanded="false" aria-controls="${detailId}">
+            <div class="support-ticket-header">
+              <p class="support-ticket-title">${escapeHtml(ticket.title)}</p>
+              <span class="support-ticket-status">${escapeHtml(statusLabel)}</span>
+            </div>
+            <div class="support-ticket-date">Submitted ${formatDate(ticket.created_at)}</div>
+            <div class="support-ticket-more">View ticket and replies</div>
+          </button>
+          <div class="support-ticket-detail" id="${detailId}" hidden></div>
         </div>
       `;
     }).join('');
+
+    container.querySelectorAll('.support-ticket-toggle').forEach(button => {
+      button.addEventListener('click', () => toggleTicket(button));
+    });
+  }
+
+  async function toggleTicket(button) {
+    const detail = document.getElementById(button.getAttribute('aria-controls'));
+    const more = button.querySelector('.support-ticket-more');
+    if (!detail) return;
+
+    const opening = detail.hidden;
+    detail.hidden = !opening;
+    button.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    if (more) more.textContent = opening ? 'Hide ticket' : 'View ticket and replies';
+    if (!opening) return;
+
+    // Load every time it opens, so new replies show without a page reload.
+    detail.innerHTML = '<p class="support-tickets-empty">Loading...</p>';
+    try {
+      const result = await callTicketFunction({ mode: 'get', ticketId: button.dataset.ticketId });
+      if (!result.success || !result.ticket) throw new Error(result.error || 'Failed to load ticket');
+      renderTicketDetail(detail, result.ticket);
+    } catch (error) {
+      console.error('Error loading support ticket:', error);
+      detail.innerHTML = '<p class="support-tickets-empty">Error loading this ticket. Please try again.</p>';
+    }
+  }
+
+  function renderTicketDetail(detail, ticket) {
+    const replies = ticket.replies || [];
+    detail.innerHTML = `
+      <p class="support-ticket-label">Your message</p>
+      <p class="support-ticket-description">${escapeHtml(ticket.description || '')}</p>
+      <p class="support-ticket-label">Replies from MTNS MADE</p>
+      ${replies.length === 0
+        ? '<p class="support-tickets-empty">No replies yet. We\'ll email you when we reply.</p>'
+        : replies.map(reply => `
+          <div class="support-ticket-reply">
+            <div class="support-ticket-reply-meta">${formatDate(reply.created_at)}</div>
+            <div class="support-ticket-reply-body">${escapeHtml(reply.body)}</div>
+            ${reply.image_url ? `<img src="${escapeHtml(reply.image_url)}" alt="Screenshot attached to this reply" loading="lazy">` : ''}
+          </div>
+        `).join('')}
+    `;
   }
 
   if (document.readyState === 'loading') {

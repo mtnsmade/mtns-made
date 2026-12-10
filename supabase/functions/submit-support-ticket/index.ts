@@ -6,6 +6,10 @@
  *     Creates a support_tasks row (category: member_support) and emails the admin.
  * - POST { mode: 'list', memberstackId }
  *     Returns the member's own tickets.
+ * - POST { mode: 'get', ticketId }
+ *     Returns one of the member's own tickets with the staff replies marked
+ *     visible to the member (support_task_comments.visible_to_member).
+ * The member is always the verified caller; memberstackId in the body is ignored.
  *
  * Runs server-side (service role) specifically so support_tasks - whose RLS is
  * wide open, same as messages, and only safe because the admin dashboard sits
@@ -50,6 +54,20 @@ async function resolveMember(memberstackId: string): Promise<MemberRow | null> {
     .eq('memberstack_id', memberstackId)
     .maybeSingle();
   return data ?? null;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SCREENSHOT_BUCKET = 'support-screenshots';
+
+// Screenshots live in a private bucket: turn a stored address into a
+// short-lived signed one (same rule as admin-data).
+async function signScreenshot(stored: string | null): Promise<string | null> {
+  if (!stored) return null;
+  const marker = `/${SCREENSHOT_BUCKET}/`;
+  const at = stored.indexOf(marker);
+  const path = at >= 0 ? stored.slice(at + marker.length) : stored;
+  const { data } = await supabase.storage.from(SCREENSHOT_BUCKET).createSignedUrl(path, 3600);
+  return data?.signedUrl || null;
 }
 
 serve(async (req) => {
@@ -109,6 +127,57 @@ serve(async (req) => {
 
       return new Response(
         JSON.stringify({ success: true, tickets: tickets || [] }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (body.mode === 'get') {
+      // One of the caller's own tickets, with only the replies staff sent to
+      // the member. Ownership comes from the verified login, never the body.
+      const ticketId = typeof body.ticketId === 'string' && UUID_RE.test(body.ticketId) ? body.ticketId : '';
+      if (!ticketId) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Missing ticketId' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const member = await resolveMember(body.memberstackId);
+      const notFound = () => new Response(
+        JSON.stringify({ success: false, error: 'Ticket not found' }),
+        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+      if (!member) return notFound();
+
+      const { data: ticket, error: ticketError } = await supabase
+        .from('support_tasks')
+        .select('id, title, description, status, created_at, updated_at')
+        .eq('id', ticketId)
+        .eq('member_id', member.id)
+        .maybeSingle();
+      if (ticketError) throw ticketError;
+      if (!ticket) return notFound();
+
+      const { data: comments, error: commentsError } = await supabase
+        .from('support_task_comments')
+        .select('id, body, image_url, created_at')
+        .eq('task_id', ticket.id)
+        .eq('visible_to_member', true)
+        .order('created_at', { ascending: true });
+      if (commentsError) throw commentsError;
+
+      const replies = [];
+      for (const c of comments || []) {
+        replies.push({
+          id: c.id,
+          body: c.body,
+          created_at: c.created_at,
+          image_url: await signScreenshot(c.image_url),
+        });
+      }
+
+      return new Response(
+        JSON.stringify({ success: true, ticket: { ...ticket, replies } }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }

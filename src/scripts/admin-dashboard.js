@@ -3135,6 +3135,8 @@ MTNS MADE Team`;
 
   function showTaskDetailModal(task) {
     const comments = task.support_task_comments || [];
+    // Tickets linked to a member, or filed with an email, can take a reply.
+    const canReplyToMember = !!(task.member_id || task.submitted_email);
     const modal = document.createElement('div');
     modal.className = 'modal-overlay';
     modal.innerHTML = `
@@ -3184,7 +3186,7 @@ MTNS MADE Team`;
                 <div class="comment-item">
                   <div class="comment-author-badge ${c.author.toLowerCase() === 'hannah' || c.author === 'MTNS MADE' ? 'hannah' : ''}">${c.author.charAt(0).toUpperCase()}</div>
                   <div class="comment-body">
-                    <div class="comment-meta">${escHtml(c.author)} &middot; ${formatDate(c.created_at)}</div>
+                    <div class="comment-meta">${escHtml(c.author)} &middot; ${formatDate(c.created_at)}${c.visible_to_member ? ' &middot; <span style="color:#0066cc;font-weight:600;">Sent to member</span>' : ''}</div>
                     <div class="comment-text">${escHtml(c.body)}</div>
                     ${c.image_url ? `<img src="${escHtml(c.image_url)}" style="max-width:100%;border-radius:4px;margin-top:8px;display:block;" loading="lazy">` : ''}
                   </div>
@@ -3202,9 +3204,15 @@ MTNS MADE Team`;
                   </label>
                 </div>
               </div>
-              <div style="font-size:11px;color:#999;margin-top:6px;">
-                ${task.source === 'member' && task.submitted_email
-                  ? `Sent directly to ${escHtml(task.submitted_email)} (cc: hello@mtnsmade.com.au)`
+              ${canReplyToMember ? `
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#333;margin-top:8px;cursor:pointer;">
+                  <input type="checkbox" id="task-comment-reply" ${task.source === 'member' ? 'checked' : ''}>
+                  Reply to member
+                </label>
+              ` : ''}
+              <div style="font-size:11px;color:#999;margin-top:6px;" id="task-comment-hint">
+                ${canReplyToMember && task.source === 'member'
+                  ? 'Emailed to the member from support@ and shown on their Support page.'
                   : 'Internal note only: emails hello@mtnsmade.com.au, not the member.'}
               </div>
             ` : '<div style="font-size:12px;color:#999;margin-top:8px;">Maximum 5 comments reached.</div>'}
@@ -3232,6 +3240,16 @@ MTNS MADE Team`;
       });
     }
 
+    const replyBox = modal.querySelector('#task-comment-reply');
+    const replyHint = modal.querySelector('#task-comment-hint');
+    if (replyBox && replyHint) {
+      replyBox.addEventListener('change', () => {
+        replyHint.textContent = replyBox.checked
+          ? 'Emailed to the member from support@ and shown on their Support page.'
+          : 'Internal note only: emails hello@mtnsmade.com.au, not the member.';
+      });
+    }
+
     const addBtn = modal.querySelector('#td-add-comment');
     if (addBtn) {
       addBtn.addEventListener('click', async () => {
@@ -3242,6 +3260,8 @@ MTNS MADE Team`;
         addBtn.textContent = 'Saving...';
 
         let imagePath = null;
+        const replyToMember = !!replyBox?.checked;
+        let result = null;
         try {
           if (fileInput?.files?.[0]) {
             const file = fileInput.files[0];
@@ -3253,7 +3273,12 @@ MTNS MADE Team`;
               .uploadToSignedUrl(signed.path, signed.token, file, { contentType: file.type || undefined });
             if (!uploadError) imagePath = signed.path;
           }
-          await adminData('support-comment-add', { task_id: task.id, body: text, image_path: imagePath });
+          result = await adminData('support-comment-add', {
+            task_id: task.id,
+            body: text,
+            image_path: imagePath,
+            visible_to_member: replyToMember,
+          });
         } catch (err) {
           alert('Error saving comment: ' + err.message);
           addBtn.disabled = false;
@@ -3261,7 +3286,15 @@ MTNS MADE Team`;
           return;
         }
         modal.remove();
-        await sendTaskNotification('comment', task, text);
+        if (replyToMember) {
+          // The server emails the member itself; say so if that failed.
+          if (!result?.emailed) {
+            alert('Reply saved and shown on the member\'s Support page, but the email to the member was not sent' +
+              (result?.email_error ? ` (${result.email_error})` : '') + '.');
+          }
+        } else {
+          await sendTaskNotification('comment', task, text);
+        }
         await initSupportTracker();
       });
     }
@@ -3294,32 +3327,11 @@ MTNS MADE Team`;
       subject = `New MTNS MADE support task: ${task.title}`;
       body = `A new support task has been logged.\n\nCategory: ${categoryLabel}${memberLine}\nTask: ${task.title}\n${task.description ? '\n' + task.description : ''}\n\nView on dashboard: ${dashboardLink}`;
     } else if (event === 'comment') {
-      // Member-submitted tickets (source: 'member', from /profile/support) go
-      // straight to the member who filed it - a comment here IS the reply,
-      // not just an internal note. hello@ is CC'd so staff keep visibility
-      // without it being the only recipient. Internally-relayed tickets
-      // (Hannah/Paul pasting in an email) keep the old internal-only
-      // notification - there's no member inbox to reply into for those, the
-      // "reply" IS the internal note.
-      if (task.source === 'member' && task.submitted_email) {
-        const firstName = (task.member_name || '').split(' ')[0] || 'there';
-        to = task.submitted_email;
-        cc = 'hello@mtnsmade.com.au';
-        subject = `Re: ${task.title}`;
-        body = `Hi ${firstName},\n\n${commentText}\n\nIf you have any further questions, just reply to this email.\n\nThanks,\nThe MTNS MADE Team`;
-        // commentText is staff-typed freeform text now going to a real
-        // external inbox for the first time (this same body was previously
-        // only ever sent to hello@, an internal address that could tolerate
-        // raw text) - escape it before it becomes HTML so '<', '>', '&' in a
-        // reply don't get parsed as tags/entities and silently vanish or
-        // mangle in the member's email client. The plain-text `body` above
-        // stays raw on purpose - only the HTML version needs escaping.
-        bodyHtml = `Hi ${escHtml(firstName)},<br><br>${escHtml(commentText).replace(/\n/g, '<br>')}<br><br>If you have any further questions, just reply to this email.<br><br>Thanks,<br>The MTNS MADE Team`;
-      } else {
-        to = 'hello@mtnsmade.com.au';
-        subject = `New comment on: ${task.title}`;
-        body = `Racket has added a comment to a support task.\n\nCategory: ${categoryLabel}${memberLine}\nTask: ${task.title}\n\nComment:\n${commentText}\n\nView on dashboard: ${dashboardLink}`;
-      }
+      // Internal note. Replies to the member are emailed by admin-data
+      // (support-comment-add with visible_to_member), not from here.
+      to = 'hello@mtnsmade.com.au';
+      subject = `New comment on: ${task.title}`;
+      body = `Racket has added a comment to a support task.\n\nCategory: ${categoryLabel}${memberLine}\nTask: ${task.title}\n\nComment:\n${commentText}\n\nView on dashboard: ${dashboardLink}`;
     } else if (event === 'in_progress') {
       to = 'hello@mtnsmade.com.au';
       subject = `Task in progress: ${task.title}`;
