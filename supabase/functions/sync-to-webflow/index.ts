@@ -1022,25 +1022,24 @@ async function updateWebflowEvent(webflowId: string, record: EventRecord): Promi
   }
 }
 
-// Delete event from Webflow CMS
+// Remove the published copy first, then the staged item. Deleting only the
+// staged item leaves the event on the live site until the next full publish.
+// Either copy may already be gone (archive and delete both call this). A
+// failure on the live copy is logged and does not stop the staged delete.
 async function deleteWebflowEvent(webflowId: string): Promise<void> {
-  const response = await fetch(
-    `${WEBFLOW_API_BASE}/collections/${WEBFLOW_EVENTS_COLLECTION_ID}/items/${webflowId}`,
-    {
-      method: 'DELETE',
-      headers: {
-        'Authorization': `Bearer ${WEBFLOW_API_TOKEN}`,
-        'accept': 'application/json',
-      },
-    }
-  );
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    console.error('Webflow delete event error:', response.status, errorText);
-    throw new Error(`Webflow API error: ${response.status} - ${errorText}`);
+  try {
+    await assertDeleted(await webflowRequest(
+      'DELETE',
+      `/collections/${WEBFLOW_EVENTS_COLLECTION_ID}/items/live`,
+      { items: [{ id: webflowId }] },
+    ));
+  } catch (err) {
+    console.warn('Could not remove live event copy (staged delete continues):', webflowId, err);
   }
-
+  await assertDeleted(await webflowRequest(
+    'DELETE',
+    `/collections/${WEBFLOW_EVENTS_COLLECTION_ID}/items/${webflowId}`,
+  ));
   console.log('Webflow event deleted:', webflowId);
 }
 
