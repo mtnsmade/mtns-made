@@ -13,6 +13,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { verifyStaff, authErrorResponse } from '../_shared/auth.ts';
 import { slugBase } from '../_shared/owner.ts';
+import { sendEmail, FROM_SUPPORT } from '../_shared/gmail.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -98,6 +99,88 @@ async function withSignedComments(supabase: any, tasks: any[]): Promise<any[]> {
     }
   }
   return tasks;
+}
+
+const SITE_URL = 'https://www.mtnsmade.com.au';
+const MEMBER_SUPPORT_URL = `${SITE_URL}/profile/support`;
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Email a staff reply to the member who owns the ticket. The address comes
+ * from the ticket's members row, falling back to the address the ticket was
+ * filed with (tickets from a login with no members row). Never from the request.
+ */
+// deno-lint-ignore no-explicit-any
+async function emailReplyToMember(supabase: any, taskId: string, text: string): Promise<{ emailed: boolean; reason?: string }> {
+  const { data: task, error } = await supabase
+    .from('support_tasks')
+    .select('title, member_id, member_name, submitted_email')
+    .eq('id', taskId)
+    .maybeSingle();
+  if (error || !task) return { emailed: false, reason: 'ticket not found' };
+
+  let to: string | null = null;
+  let firstName = '';
+  if (task.member_id) {
+    const { data: member } = await supabase
+      .from('members')
+      .select('email, first_name, name')
+      .eq('id', task.member_id)
+      .maybeSingle();
+    if (member?.email) to = member.email;
+    firstName = member?.first_name || (member?.name || '').split(' ')[0] || '';
+  }
+  if (!to && task.submitted_email) to = task.submitted_email;
+  if (!firstName) firstName = (task.member_name || '').split(' ')[0] || '';
+  if (!to) return { emailed: false, reason: 'no member email on this ticket' };
+
+  const greeting = firstName || 'there';
+  const title = task.title || 'your support ticket';
+  const html = `
+<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #333;">
+  <p>Hi ${escapeHtml(greeting)},</p>
+  <p>We've replied to your support ticket <strong>${escapeHtml(title)}</strong>:</p>
+  <div style="background: #f7f7f7; border-left: 3px solid #333; padding: 12px 16px; margin: 16px 0; white-space: pre-wrap;">${escapeHtml(text)}</div>
+  <p>You can read the full ticket and all our replies on your Support page:</p>
+  <p><a href="${MEMBER_SUPPORT_URL}" style="display: inline-block; background: #1a1a1a; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 4px;">View your ticket</a></p>
+  <p>If you have any further questions, just reply to this email.</p>
+  <p>Thanks,<br>The MTNS MADE Team</p>
+</div>`;
+  const plain = `Hi ${greeting},
+
+We've replied to your support ticket "${title}":
+
+${text}
+
+You can read the full ticket and all our replies on your Support page:
+${MEMBER_SUPPORT_URL}
+
+If you have any further questions, just reply to this email.
+
+Thanks,
+The MTNS MADE Team
+`;
+
+  const result = await sendEmail({
+    to,
+    subject: `Re: ${title}`,
+    html,
+    text: plain,
+    from: FROM_SUPPORT,
+  });
+  if (!result.success) {
+    console.error('admin-data: support reply email failed:', result.error);
+    return { emailed: false, reason: 'email send failed' };
+  }
+  return { emailed: true };
 }
 
 serve(async (req) => {
@@ -402,13 +485,21 @@ serve(async (req) => {
           if (!body.image_path.startsWith(`${taskId}/`) || body.image_path.includes('..')) return json({ error: 'invalid image' }, 400);
           imagePath = body.image_path;
         }
+        // A reply to the member is shown on their Support page and emailed to
+        // them. Anything else stays an internal staff note.
+        const visibleToMember = body.visible_to_member === true;
         const { error } = await supabase.from('support_task_comments').insert({
           task_id: taskId,
           author: 'Racket',
           body: text,
           image_url: imagePath ? `${SUPABASE_URL}/storage/v1/object/${SCREENSHOT_BUCKET}/${imagePath}` : null,
+          visible_to_member: visibleToMember,
         });
-        return done({ ok: true }, error);
+        if (error) throw error;
+        if (!visibleToMember) return json({ data: { ok: true, emailed: false } });
+        // The comment is saved either way; report a failed email so staff know.
+        const sent = await emailReplyToMember(supabase, taskId, text);
+        return json({ data: { ok: true, emailed: sent.emailed, email_error: sent.reason || null } });
       }
 
       case 'support-screenshot-sign': {
