@@ -80,14 +80,38 @@ function taskFields(input: unknown, partial: boolean): Record<string, unknown> {
   return out;
 }
 
+/** The storage path of a stored screenshot address (full address or bare path). */
+function screenshotPath(stored: string): string {
+  const marker = `/${SCREENSHOT_BUCKET}/`;
+  const at = stored.indexOf(marker);
+  return at >= 0 ? stored.slice(at + marker.length) : stored;
+}
+
+/**
+ * Remove a ticket's screenshots: everything in its folder, plus any comment
+ * image stored elsewhere. Failures are logged and do not stop the delete.
+ */
+// deno-lint-ignore no-explicit-any
+async function removeTicketScreenshots(supabase: any, taskId: string): Promise<void> {
+  const paths = new Set<string>();
+  const { data: files } = await supabase.storage.from(SCREENSHOT_BUCKET).list(taskId, { limit: 1000 });
+  for (const f of files || []) paths.add(`${taskId}/${f.name}`);
+  const { data: comments } = await supabase
+    .from('support_task_comments')
+    .select('image_url')
+    .eq('task_id', taskId)
+    .not('image_url', 'is', null);
+  for (const c of comments || []) paths.add(screenshotPath(c.image_url));
+  if (paths.size === 0) return;
+  const { error } = await supabase.storage.from(SCREENSHOT_BUCKET).remove([...paths]);
+  if (error) console.error('admin-data: could not remove ticket screenshots:', taskId, error);
+}
+
 /** Screenshots live in a private bucket: turn a stored address into a short-lived signed one. */
 // deno-lint-ignore no-explicit-any
 async function signScreenshot(supabase: any, stored: string | null): Promise<string | null> {
   if (!stored) return null;
-  const marker = `/${SCREENSHOT_BUCKET}/`;
-  const at = stored.indexOf(marker);
-  const path = at >= 0 ? stored.slice(at + marker.length) : stored;
-  const { data } = await supabase.storage.from(SCREENSHOT_BUCKET).createSignedUrl(path, 3600);
+  const { data } = await supabase.storage.from(SCREENSHOT_BUCKET).createSignedUrl(screenshotPath(stored), 3600);
   return data?.signedUrl || null;
 }
 
@@ -469,6 +493,7 @@ serve(async (req) => {
       case 'support-task-delete': {
         const id = uuidOrEmpty(body.id);
         if (!id) return json({ error: 'id required' }, 400);
+        await removeTicketScreenshots(supabase, id);
         const { error: commentError } = await supabase.from('support_task_comments').delete().eq('task_id', id);
         if (commentError) throw commentError;
         const { error } = await supabase.from('support_tasks').delete().eq('id', id);
