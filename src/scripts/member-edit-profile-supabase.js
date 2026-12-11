@@ -967,8 +967,9 @@
   }
 
   // Compress image to fit under Webflow's 4MB limit
-  const MAX_FILE_SIZE = 3 * 1024 * 1024; // 3MB (safe margin under 4MB limit)
-  const MAX_DIMENSION = 2000; // Max width/height in pixels
+  const MAX_FILE_SIZE = 3 * 1024 * 1024; // hard ceiling (Webflow's limit is 4MB)
+  const SKIP_BELOW = 400 * 1024; // already web-sized: upload as is
+  const MAX_DIMENSION = 1600; // long edge in pixels; keeps page weight down
 
   function updateCompressionStatus(type, message, status) {
     const statusEl = document.getElementById(`${type}-compression-status`);
@@ -982,7 +983,7 @@
     const originalSize = (file.size / 1024 / 1024).toFixed(1);
 
     // Skip if already under size limit
-    if (file.size <= MAX_FILE_SIZE) {
+    if (file.size <= SKIP_BELOW) {
       console.log(`Image ${file.name} is ${originalSize}MB - no compression needed`);
       return { file, compressed: false, originalSize, finalSize: originalSize };
     }
@@ -1006,6 +1007,8 @@
 
         canvas.width = width;
         canvas.height = height;
+        ctx.fillStyle = '#ffffff'; // transparent areas turn white, not black, as JPEG
+        ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
 
         const tryCompress = (quality) => {
@@ -1018,6 +1021,14 @@
 
               const finalSize = (blob.size / 1024 / 1024).toFixed(1);
               console.log(`Compressed to ${finalSize}MB at quality ${quality}`);
+
+              if (blob.size >= file.size && file.size <= MAX_FILE_SIZE) {
+
+                resolve({ file, compressed: false, originalSize, finalSize: originalSize });
+
+                return;
+
+              }
 
               if (blob.size <= MAX_FILE_SIZE || quality <= 0.3) {
                 const compressedFile = new File([blob], file.name, {
