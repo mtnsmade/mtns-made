@@ -11,6 +11,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { sendEmail, FROM_HELLO, FROM_SUPPORT } from '../_shared/gmail.ts';
+import { upsertSubscriber, NEWSLETTER_TAG_MEMBER } from '../_shared/mailchimp.ts';
 import { hasActivePlan, isActiveStatus, getActivePlanConnection, resolveMembershipTypeId, syncMembershipTypeCustomField, findAvailableMemberSlug, getMembershipTypeSlugByPlanId, getMembershipTypeIdBySlug, getMembershipPaymentState, recordPaymentState } from '../_shared/memberstack.ts';
 
 // Environment variables
@@ -994,6 +995,25 @@ async function handleMemberCreated(data: MemberstackMemberData): Promise<void> {
     sendWelcomeEmail(email, firstName),
     notifyAdminNewMember(email, firstName, lastName),
   ]).catch(err => console.warn('Email notification error:', err));
+  await addMemberToNewsletter(data);
+}
+
+// Add a member with an active plan to the newsletter audience, tagged Members.
+// Safe to repeat. Never blocks or fails the webhook.
+async function addMemberToNewsletter(data: MemberstackMemberData | null | undefined): Promise<void> {
+  try {
+    if (!data?.auth?.email || !hasActivePlan(data.planConnections)) return;
+    const result = await upsertSubscriber({
+      email: data.auth.email,
+      firstName: data.customFields?.['first-name'] || '',
+      lastName: data.customFields?.['last-name'] || '',
+      tags: [NEWSLETTER_TAG_MEMBER],
+    });
+    if (result.ok) console.log('Newsletter: member added/tagged', data.id);
+    else console.warn('Newsletter: could not add member', data.id, result.error);
+  } catch (err) {
+    console.warn('Newsletter: error adding member', data?.id, err);
+  }
 }
 
 // Handle member.deleted event
@@ -1511,6 +1531,7 @@ serve(async (req: Request) => {
         const planAddedMemberData = payload.payload?.member || payload.payload;
         console.log('Extracted member ID for plan.added:', planAddedMemberData?.id);
         await handleMemberUpdated(planAddedMemberData);
+        await addMemberToNewsletter(planAddedMemberData);
         break;
       }
 
