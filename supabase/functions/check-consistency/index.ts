@@ -84,7 +84,7 @@ interface ContentSyncRecord {
 }
 
 interface ConsistencyIssue {
-  type: 'missing_supabase' | 'missing_webflow' | 'orphaned_supabase' | 'orphaned_webflow' | 'status_mismatch' | 'profile_mismatch' | 'missing_webflow_content' | 'payment_failing';
+  type: 'missing_supabase' | 'missing_webflow' | 'orphaned_supabase' | 'orphaned_webflow' | 'status_mismatch' | 'profile_mismatch' | 'missing_webflow_content' | 'payment_failing' | 'checkout_not_completed';
   severity: 'critical' | 'warning' | 'info';
   memberstackId?: string;
   supabaseId?: string;
@@ -425,6 +425,18 @@ async function runConsistencyCheck(): Promise<ConsistencyReport> {
           details: since
             ? `Payment failing since ${since.slice(0, 10)} (day ${day} of ${PAYMENT_GRACE_DAYS}) - card being retried, profile intentionally still visible`
             : `Payment failing (start date not yet recorded) - card being retried, profile intentionally still visible`,
+        });
+      } else if (!(msMember.planConnections || []).length && !supabaseMember.profile_complete && !supabaseMember.webflow_id) {
+        // Signed up but never paid. Supabase keeps these 'active' on purpose:
+        // abandoned-signup-reminder finds them by that status and sends the
+        // "finish signing up" email. Nothing is public, so nothing to fix.
+        issues.push({
+          type: 'checkout_not_completed',
+          severity: 'info',
+          memberstackId: msMember.id,
+          supabaseId: supabaseMember.id,
+          email: msMember.auth?.email,
+          details: `Signed up but never completed checkout (no plan). Covered by the abandoned-signup reminder; no fix needed`,
         });
       } else {
         issues.push({
