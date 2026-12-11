@@ -241,7 +241,10 @@
       body: JSON.stringify({ action, ...payload })
     });
     const body = await res.json().catch(() => ({}));
-    if (res.status === 401) throw new Error('Your login has expired. Please log out and log in again.');
+    if (res.status === 401) {
+      window.dispatchEvent(new CustomEvent('mtns:login-expired'));
+      throw new Error('Your login has expired. Please log out and log in again.');
+    }
     if (!res.ok) throw new Error(body.error || 'Request failed');
     return body;
   }

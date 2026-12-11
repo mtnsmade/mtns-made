@@ -131,6 +131,7 @@ export async function recordActivity(supabase: any, member: VerifiedMember, acti
       project_delete: (n) => (n ? `removed the project '${n}'` : 'removed a project'),
       event_submit: (n) => (n ? `submitted an event '${n}'` : 'submitted a new event'),
       event_update: (n) => (n ? `updated the event '${n}'` : 'updated an event'),
+      event_delete: (n) => (n ? `removed the event '${n}'` : 'removed an event'),
     };
     const describe = descriptions[activityType];
     if (!describe) return;

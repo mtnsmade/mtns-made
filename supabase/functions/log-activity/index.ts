@@ -13,7 +13,7 @@ const SITE_URL = 'https://www.mtnsmade.com.au';
 
 interface ActivityRequest {
   memberstack_id: string;
-  activity_type: 'member_signup' | 'profile_update' | 'project_create' | 'project_update' | 'project_delete' | 'event_submit' | 'event_update';
+  activity_type: 'member_signup' | 'profile_update' | 'project_create' | 'project_update' | 'project_delete' | 'event_submit' | 'event_update' | 'event_approved' | 'event_rejected' | 'event_delete';
   entity_type?: 'project' | 'event' | null;
   entity_id?: string;
   entity_name?: string;
@@ -42,6 +42,12 @@ function generateDescription(activityType: string, entityName?: string): string 
       return entityName ? `submitted an event '${entityName}'` : 'submitted a new event';
     case 'event_update':
       return entityName ? `updated the event '${entityName}'` : 'updated an event';
+    case 'event_approved':
+      return entityName ? `had the event '${entityName}' approved` : 'had an event approved';
+    case 'event_rejected':
+      return entityName ? `had the event '${entityName}' declined` : 'had an event declined';
+    case 'event_delete':
+      return entityName ? `removed the event '${entityName}'` : 'removed an event';
     case 'subscription_canceled':
       return 'cancelled their subscription';
     case 'subscription_reactivated':
@@ -127,7 +133,7 @@ serve(async (req) => {
     }
 
     // Validate activity type
-    const validTypes = ['member_signup', 'profile_update', 'project_create', 'project_update', 'project_delete', 'event_submit', 'event_update', 'subscription_canceled', 'subscription_reactivated'];
+    const validTypes = ['member_signup', 'profile_update', 'project_create', 'project_update', 'project_delete', 'event_submit', 'event_update', 'event_approved', 'event_rejected', 'event_delete', 'subscription_canceled', 'subscription_reactivated'];
     if (!validTypes.includes(body.activity_type)) {
       return new Response(
         JSON.stringify({ success: false, error: `Invalid activity_type. Must be one of: ${validTypes.join(', ')}` }),

@@ -1229,6 +1229,74 @@
     setupEventListeners(header);
   }
 
+  // ============================================
+  // MEMBER LINKS AND LOGIN STATUS (all pages)
+  // ============================================
+
+  // Links marked ms-code-field-link="<custom field>" (e.g. the sidebar's
+  // "View Public Profile") get their address from the member's live
+  // Memberstack record. Links whose field is empty are hidden.
+  async function fillFieldLinks() {
+    const links = document.querySelectorAll('[ms-code-field-link]');
+    if (!links.length) return;
+    const ms = await waitForMemberstack();
+    if (!ms) return;
+    let member = null;
+    try { ({ data: member } = await ms.getCurrentMember()); } catch (e) { return; }
+    if (!member) return;
+    links.forEach((el) => {
+      let value = String(member.customFields?.[el.getAttribute('ms-code-field-link')] || '').trim();
+      if (!value) { el.style.display = 'none'; return; }
+      if (!/^https?:\/\//i.test(value) && !value.startsWith('/')) value = 'https://' + value;
+      el.setAttribute('href', value);
+      el.style.display = '';
+    });
+  }
+
+  function waitForMemberstack() {
+    return new Promise((resolve) => {
+      if (window.$memberstackDom) return resolve(window.$memberstackDom);
+      let attempts = 0;
+      const timer = setInterval(() => {
+        attempts++;
+        if (window.$memberstackDom) { clearInterval(timer); resolve(window.$memberstackDom); }
+        else if (attempts >= 50) { clearInterval(timer); resolve(null); }
+      }, 100);
+    });
+  }
+
+  // Member and staff scripts fire 'mtns:login-expired' when a server call
+  // says the login is no longer valid. Show one clear banner for it.
+  function showLoginExpired() {
+    if (document.getElementById('mtns-login-expired')) return;
+    const bar = document.createElement('div');
+    bar.id = 'mtns-login-expired';
+    bar.setAttribute('role', 'alert');
+    bar.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;z-index:100000;max-width:640px;margin:0 auto;background:#1a1a1a;color:#fff;border-radius:8px;padding:16px 20px;display:flex;gap:16px;align-items:center;justify-content:space-between;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25)';
+    bar.innerHTML = '<div><strong>Your login has expired,</strong> so that last action didn&rsquo;t go through. Log in again, then try it again.</div>' +
+      '<button type="button" style="flex:none;background:#fff;color:#1a1a1a;border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer">Log in again</button>';
+    bar.querySelector('button').addEventListener('click', async () => {
+      const ms = window.$memberstackDom;
+      if (!ms) { window.location.reload(); return; }
+      try { await ms.logout(); } catch (e) { /* already logged out */ }
+      try {
+        await ms.openModal('LOGIN');
+        window.location.reload();
+      } catch (e) {
+        window.location.reload();
+      }
+    });
+    document.body.appendChild(bar);
+  }
+
+  window.addEventListener('mtns:login-expired', showLoginExpired);
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', fillFieldLinks);
+  } else {
+    fillFieldLinks();
+  }
+
   window.MTNSNav = { init, render: renderNav, styles };
 
   if (document.readyState === 'loading') {
