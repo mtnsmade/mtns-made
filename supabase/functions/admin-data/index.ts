@@ -537,6 +537,13 @@ serve(async (req) => {
         return json({ data: { path: data.path, token: data.token } });
       }
 
+      case 'message-stats': {
+        const monthStart = typeof body.month_start === 'string' ? body.month_start : '';
+        if (!monthStart || isNaN(Date.parse(monthStart))) return json({ error: 'month_start required' }, 400);
+        const { data, error } = await supabase.rpc('admin_message_stats', { month_start: monthStart });
+        return done(data, error);
+      }
+
       case 'sops-list': {
         const { data, error } = await supabase
           .from('sops')
