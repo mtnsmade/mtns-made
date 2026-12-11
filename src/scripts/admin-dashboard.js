@@ -1224,9 +1224,8 @@ MTNS MADE Team`;
       const now = new Date();
       const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
 
-      // Counts only; message rows are not readable from the browser
-      const { data, error } = await supabase.rpc('admin_message_stats', { month_start: monthStart });
-      if (error) throw error;
+      // Counts only, through the staff-verified admin function
+      const data = await adminData('message-stats', { month_start: monthStart });
       const row = (data && data[0]) || {};
 
       return {
