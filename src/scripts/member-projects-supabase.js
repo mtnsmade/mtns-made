@@ -792,6 +792,18 @@
       animation: mp-spin 1s linear infinite;
       margin: 0 auto 20px;
     }
+    .mp-progress-done-icon {
+      font-size: 32px;
+      line-height: 1;
+      margin-bottom: 16px;
+      color: #333;
+    }
+    .mp-progress-actions {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      margin-top: 24px;
+    }
     @keyframes mp-spin {
       to { transform: rotate(360deg); }
     }
@@ -1173,16 +1185,14 @@
   // PROGRESS BAR
   // ============================================
 
-  const PROGRESS_STEPS = [
-    { text: 'Preparing project...', progress: 10 },
-    { text: 'Optimising images...', progress: 25 },
-    { text: 'Compiling data...', progress: 45 },
-    { text: 'Populating categories...', progress: 60 },
-    { text: 'Syncing to portfolio...', progress: 80 },
-    { text: 'Finalising...', progress: 95 }
-  ];
+  // Each step is shown only once the thing it describes has happened:
+  // the save, Webflow creating the page, and the live page answering.
+  // A new project's page is built by a background sync after the save,
+  // which usually takes 10 to 30 seconds.
 
-  function showProgressOverlay(title = 'Creating Project') {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function showProgressOverlay(title) {
     const overlay = document.createElement('div');
     overlay.className = 'mp-progress-overlay';
     overlay.id = 'mp-progress-overlay';
@@ -1193,72 +1203,174 @@
         <div class="mp-progress-bar-wrapper">
           <div class="mp-progress-bar-fill" style="width: 5%;"></div>
         </div>
-        <div class="mp-progress-status">Initialising...</div>
+        <div class="mp-progress-status">Starting...</div>
       </div>
     `;
     document.body.appendChild(overlay);
     return overlay;
   }
 
-  function updateProgress(overlay, stepIndex) {
+  function setProgress(overlay, percent, text) {
     if (!overlay) return;
-    const step = PROGRESS_STEPS[stepIndex];
-    if (!step) return;
-
     const fill = overlay.querySelector('.mp-progress-bar-fill');
     const status = overlay.querySelector('.mp-progress-status');
-
-    if (fill) {
-      fill.style.width = step.progress + '%';
-    }
-
+    if (fill) fill.style.width = percent + '%';
     if (status) {
       status.classList.add('fade');
       setTimeout(() => {
-        status.textContent = step.text;
+        status.textContent = text;
         status.classList.remove('fade');
       }, 150);
     }
   }
 
-  function hideProgressOverlay() {
-    const overlay = document.getElementById('mp-progress-overlay');
-    if (overlay) {
-      // Show completion briefly
-      const fill = overlay.querySelector('.mp-progress-bar-fill');
-      const status = overlay.querySelector('.mp-progress-status');
-      if (fill) fill.style.width = '100%';
-      if (status) status.textContent = 'Complete!';
+  // Replaces the progress bar with the result and a way out.
+  function finishProgress(overlay, { title, message, viewUrl }) {
+    if (!overlay) return;
+    const box = overlay.querySelector('.mp-progress-container');
+    box.innerHTML = `
+      <div class="mp-progress-done-icon">${viewUrl ? '&#10003;' : '&#8987;'}</div>
+      <div class="mp-progress-title">${title}</div>
+      <div class="mp-progress-status">${message}</div>
+      <div class="mp-progress-actions">
+        ${viewUrl ? `<a href="${viewUrl}" target="_blank" class="mp-btn">View project</a>` : ''}
+        <button type="button" class="mp-btn mp-btn-secondary mp-progress-close">Done</button>
+      </div>
+    `;
+    box.querySelector('.mp-progress-close').addEventListener('click', () => overlay.remove());
+  }
 
-      setTimeout(() => {
-        overlay.remove();
-      }, 500);
+  function projectUrl(project) {
+    return project && project.slug ? `/projects/${encodeURIComponent(project.slug)}` : null;
+  }
+
+  // Reads the live page's headers, skipping the browser cache.
+  async function livePageHead(url) {
+    try {
+      const res = await fetch(`${url}?check=${Date.now()}`, { method: 'HEAD', cache: 'no-store' });
+      return { ok: res.ok, lastModified: res.headers.get('last-modified') };
+    } catch (e) {
+      return { ok: false, lastModified: null };
     }
   }
 
-  async function runWithProgress(asyncFn, title = 'Creating Project') {
-    const overlay = showProgressOverlay(title);
-    let stepIndex = 0;
+  // Waits for the background sync to give the project a Webflow page.
+  async function waitForWebflowId(projectId, timeoutMs) {
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      await sleep(2500);
+      try {
+        const body = await memberFn('member-projects', { action: 'list' });
+        const fresh = (body.projects || []).find((p) => p.id === projectId);
+        if (fresh && fresh.webflow_id) return fresh;
+      } catch (e) { /* try again */ }
+    }
+    return null;
+  }
 
-    // Start cycling through steps
-    const interval = setInterval(() => {
-      if (stepIndex < PROGRESS_STEPS.length) {
-        updateProgress(overlay, stepIndex);
-        stepIndex++;
-      }
-    }, 600);
+  // Waits until the live page answers, and if `before` is given, until it
+  // has been republished since then.
+  async function waitForLivePage(url, before, timeoutMs) {
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      const head = await livePageHead(url);
+      if (head.ok && (!before || (head.lastModified && head.lastModified !== before))) return true;
+      await sleep(2500);
+    }
+    return false;
+  }
 
+  function replaceProject(updated) {
+    const index = projects.findIndex((p) => p.id === updated.id);
+    if (index > -1) projects[index] = updated;
+    else projects.push(updated);
+    projects.sort((a, b) => (a.display_order || 0) - (b.display_order || 0));
+  }
+
+  // If the page wasn't ready in time, keep checking quietly so the View
+  // button appears on the card by itself.
+  async function watchForWebflowPage(projectId, wrapper) {
+    const fresh = await waitForWebflowId(projectId, 4 * 60 * 1000);
+    if (fresh) {
+      replaceProject(fresh);
+      renderProjects(wrapper);
+    }
+  }
+
+  // New project: save, wait for the page, check it's live.
+  async function createWithProgress(projectData, wrapper) {
+    const overlay = showProgressOverlay('Creating Project');
+    setProgress(overlay, 15, 'Saving your project...');
+    let saved;
     try {
-      const result = await asyncFn();
-      clearInterval(interval);
-      hideProgressOverlay();
-      return result;
+      saved = await createProject(projectData);
     } catch (error) {
-      clearInterval(interval);
-      const existingOverlay = document.getElementById('mp-progress-overlay');
-      if (existingOverlay) existingOverlay.remove();
+      overlay.remove();
       throw error;
     }
+    replaceProject(saved);
+    renderProjects(wrapper);
+
+    setProgress(overlay, 45, 'Saved. Building your project page...');
+    const withPage = await waitForWebflowId(saved.id, 45000);
+    if (withPage) {
+      replaceProject(withPage);
+      renderProjects(wrapper);
+      setProgress(overlay, 80, 'Publishing to the website...');
+      const url = projectUrl(withPage);
+      if (url && await waitForLivePage(url, null, 30000)) {
+        setProgress(overlay, 100, 'Live');
+        finishProgress(overlay, {
+          title: 'Your project is live',
+          message: 'It now shows on your public profile.',
+          viewUrl: url
+        });
+        return;
+      }
+    } else {
+      watchForWebflowPage(saved.id, wrapper);
+    }
+    finishProgress(overlay, {
+      title: 'Project saved',
+      message: 'The website is taking a little longer than usual to publish it. It should appear within a few minutes, and a View button will show on the project when it does.'
+    });
+  }
+
+  // Existing project: save, then wait for the live page to be republished.
+  async function updateWithProgress(project, projectData, wrapper) {
+    const overlay = showProgressOverlay('Saving Changes');
+    const url = project.webflow_id ? projectUrl(project) : null;
+    const before = url ? (await livePageHead(url)).lastModified : null;
+
+    setProgress(overlay, 20, 'Saving your changes...');
+    let saved;
+    try {
+      saved = await updateProject(project.id, projectData);
+    } catch (error) {
+      overlay.remove();
+      throw error;
+    }
+    replaceProject(saved);
+    renderProjects(wrapper);
+
+    if (url && before) {
+      setProgress(overlay, 60, 'Saved. Publishing your changes to the website...');
+      if (await waitForLivePage(url, before, 45000)) {
+        setProgress(overlay, 100, 'Live');
+        finishProgress(overlay, {
+          title: 'Your changes are live',
+          message: 'Your project page has been updated.',
+          viewUrl: url
+        });
+        return;
+      }
+    } else if (!project.webflow_id) {
+      watchForWebflowPage(project.id, wrapper);
+    }
+    finishProgress(overlay, {
+      title: 'Changes saved',
+      message: 'The website can take a minute or two to show them. If your project page looks unchanged, refresh it shortly.'
+    });
   }
 
   // ============================================
@@ -1963,8 +2075,7 @@
       modal.style.display = 'none';
 
       try {
-        const newProject = await runWithProgress(async () => {
-          return await createProject({
+        await createWithProgress({
             name: projectName,
             description: projectDescription,
             external_link: formatUrl(modal.querySelector('#mp-form-external_link').value),
@@ -1973,13 +2084,8 @@
             categories: [...selectedCategories],
             feature_image_url: projectData.feature_image_url || '',
             gallery_images: projectData.gallery_images || []
-          });
-        }, 'Creating Project');
-
-        projects.push(newProject);
-        projects.sort((a, b) => (a.display_order || 0) - (b.display_order || 0));
+          }, wrapper);
         modal.remove();
-        renderProjects(wrapper);
       } catch (error) {
         console.error('Error creating project:', error);
         modal.style.display = '';
@@ -2115,8 +2221,7 @@
       modal.style.display = 'none';
 
       try {
-        const updated = await runWithProgress(async () => {
-          return await updateProject(project.id, {
+        await updateWithProgress(project, {
             name: projectName,
             description: projectDescription,
             external_link: formatUrl(modal.querySelector('#mp-form-external_link').value),
@@ -2125,19 +2230,8 @@
             categories: [...selectedCategories],
             feature_image_url: projectData.feature_image_url || '',
             gallery_images: projectData.gallery_images || []
-          });
-        }, 'Saving Changes');
-
-
-        // Update in local array
-        const index = projects.findIndex(p => p.id === project.id);
-        if (index > -1) {
-          projects[index] = updated;
-        }
-        projects.sort((a, b) => (a.display_order || 0) - (b.display_order || 0));
-
+          }, wrapper);
         modal.remove();
-        renderProjects(wrapper);
       } catch (error) {
         console.error('Error updating project:', error);
         modal.style.display = '';
