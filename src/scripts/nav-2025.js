@@ -977,7 +977,7 @@
           <div class="x-nav-item" data-priority="high"><a href="/events" class="x-nav-link">Events</a></div>
           <div class="x-nav-item" data-priority="high"><a href="/jobs" class="x-nav-link">Jobs</a></div>
           <div class="x-nav-item" data-priority="low"><a href="/stories" class="x-nav-link">Stories</a></div>
-          <div class="x-nav-item" data-priority="low"><a href="/magazine" class="x-nav-link">Magazine</a></div>
+          <div class="x-nav-item" data-priority="low"><a href="/journal" class="x-nav-link">Journal</a></div>
         </div>
 
         <div class="x-nav-actions">
@@ -1032,7 +1032,7 @@
             <div class="x-nav-overlay-item"><a href="/events" class="x-nav-overlay-link">Events</a></div>
             <div class="x-nav-overlay-item"><a href="/opportunities" class="x-nav-overlay-link">Opportunities</a></div>
             <div class="x-nav-overlay-item"><a href="/stories" class="x-nav-overlay-link">Stories</a></div>
-            <div class="x-nav-overlay-item"><a href="/magazine" class="x-nav-overlay-link">Magazine</a></div>
+            <div class="x-nav-overlay-item"><a href="/journal" class="x-nav-overlay-link">Journal</a></div>
           </div>
           <div class="x-nav-overlay-footer">
             <a href="/about" class="x-nav-overlay-footer-link">About</a>
