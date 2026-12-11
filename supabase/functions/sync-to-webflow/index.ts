@@ -516,8 +516,12 @@ async function createWebflowItem(record: ProjectRecord): Promise<{ id: string; s
 }
 
 // Update item in Webflow CMS
-async function updateWebflowItem(webflowId: string, record: ProjectRecord): Promise<void> {
+async function updateWebflowItem(webflowId: string, record: ProjectRecord, oldRecord?: ProjectRecord | null): Promise<void> {
   const fieldData = await mapToWebflowFields(record, false); // Don't update slug
+  dropUnchangedImages(fieldData, [
+    ['feature-image', record.feature_image_url, oldRecord?.feature_image_url],
+    ['project-multi-image', record.gallery_images, oldRecord?.gallery_images],
+  ], !!oldRecord);
 
   // Include portfolio-item-id in updates
   fieldData['portfolio-item-id'] = webflowId;
@@ -988,8 +992,11 @@ async function createWebflowEvent(record: EventRecord): Promise<string | null> {
 }
 
 // Update event in Webflow CMS
-async function updateWebflowEvent(webflowId: string, record: EventRecord): Promise<void> {
+async function updateWebflowEvent(webflowId: string, record: EventRecord, oldRecord?: EventRecord | null): Promise<void> {
   const fieldData = await mapEventToWebflowFields(record);
+  dropUnchangedImages(fieldData, [
+    ['image', record.feature_image_url, oldRecord?.feature_image_url],
+  ], !!oldRecord);
 
   const response = await fetch(
     `${WEBFLOW_API_BASE}/collections/${WEBFLOW_EVENTS_COLLECTION_ID}/items/${webflowId}`,
@@ -1269,6 +1276,20 @@ function isBusinessMembershipType(membershipSlug: string | null): boolean {
   return membershipSlug ? businessTypes.includes(membershipSlug) : false;
 }
 
+// On updates, leave image fields out unless the image itself changed. Sending
+// the same address again makes Webflow re-import the original file, which
+// undoes Webflow's own image compression and wastes bandwidth.
+function dropUnchangedImages(
+  fieldData: Record<string, unknown>,
+  pairs: Array<[string, unknown, unknown]>,
+  hasOld: boolean,
+): void {
+  if (!hasOld) return;
+  for (const [field, now, before] of pairs) {
+    if (JSON.stringify(now ?? null) === JSON.stringify(before ?? null)) delete fieldData[field];
+  }
+}
+
 // Map Supabase member record to Webflow field data
 async function mapMemberToWebflowFields(record: MemberRecord, includeSlug: boolean = true): Promise<Record<string, unknown>> {
   // Debug: log image URLs
@@ -1484,8 +1505,12 @@ async function createWebflowMember(record: MemberRecord): Promise<{ id: string; 
 }
 
 // Update member in Webflow CMS
-async function updateWebflowMember(webflowId: string, record: MemberRecord): Promise<void> {
+async function updateWebflowMember(webflowId: string, record: MemberRecord, oldRecord?: MemberRecord | null): Promise<void> {
   const fieldData = await mapMemberToWebflowFields(record, false); // Don't update slug
+  dropUnchangedImages(fieldData, [
+    ['profile-image', record.profile_image_url, oldRecord?.profile_image_url],
+    ['header-image', record.header_image_url, oldRecord?.header_image_url],
+  ], !!oldRecord);
 
   const response = await fetch(
     `${WEBFLOW_API_BASE}/collections/${WEBFLOW_MEMBERS_COLLECTION_ID}/items/${webflowId}`,
@@ -1692,7 +1717,7 @@ async function handleMemberWebhook(payload: WebhookPayload): Promise<void> {
 
       // If member is lapsed, archive in Webflow
       if (record.subscription_status === 'lapsed' && record.webflow_id) {
-        await updateWebflowMember(record.webflow_id, record);
+        await updateWebflowMember(record.webflow_id, record, oldRecord);
         break;
       }
 
@@ -1712,7 +1737,7 @@ async function handleMemberWebhook(payload: WebhookPayload): Promise<void> {
 
       // If has Webflow ID, update
       if (record.webflow_id) {
-        await updateWebflowMember(record.webflow_id, record);
+        await updateWebflowMember(record.webflow_id, record, oldRecord);
       }
 
       break;
@@ -1783,7 +1808,7 @@ async function handleEventWebhook(payload: WebhookPayload): Promise<void> {
 
         if (currentEvent?.webflow_id) {
           console.log('Event already has Webflow ID (race condition prevented), updating instead');
-          await updateWebflowEvent(currentEvent.webflow_id, record);
+          await updateWebflowEvent(currentEvent.webflow_id, record, oldRecord);
           break;
         }
 
@@ -1794,7 +1819,7 @@ async function handleEventWebhook(payload: WebhookPayload): Promise<void> {
         break;
       }
 
-      await updateWebflowEvent(record.webflow_id, record);
+      await updateWebflowEvent(record.webflow_id, record, oldRecord);
       break;
     }
 
@@ -1988,7 +2013,7 @@ serve(async (req: Request) => {
           break;
         }
 
-        await updateWebflowItem(record.webflow_id, record);
+        await updateWebflowItem(record.webflow_id, record, oldRecord);
 
         // Republish the member's profile page so updated project appears immediately
         const memberWebflowId = await getMemberWebflowId(record.memberstack_id);
