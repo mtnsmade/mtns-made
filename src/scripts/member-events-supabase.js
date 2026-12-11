@@ -28,6 +28,7 @@
       body: JSON.stringify(payload)
     });
     const body = await res.json().catch(() => ({}));
+    if (res.status === 401) window.dispatchEvent(new CustomEvent('mtns:login-expired'));
     if (!res.ok || body.success === false) {
       const err = new Error(body.error || `${name} failed`);
       err.status = res.status;

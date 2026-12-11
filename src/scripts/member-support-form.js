@@ -298,6 +298,7 @@
       },
       body: JSON.stringify(payload),
     });
+    if (response.status === 401) window.dispatchEvent(new CustomEvent('mtns:login-expired'));
     return response.json();
   }
 
@@ -390,6 +391,7 @@
         }),
       });
 
+      if (response.status === 401) window.dispatchEvent(new CustomEvent('mtns:login-expired'));
       const result = await response.json();
       if (!result.success) throw new Error(result.error || 'Failed to submit ticket');
 

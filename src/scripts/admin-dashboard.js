@@ -38,8 +38,16 @@
     };
   }
 
+  // Every staff call goes through here so an expired login is reported once,
+  // site-wide, instead of each action failing with its own message.
+  async function staffFetch(url, options) {
+    const res = await fetch(url, options);
+    if (res.status === 401) window.dispatchEvent(new CustomEvent('mtns:login-expired'));
+    return res;
+  }
+
   async function adminData(action, params = {}) {
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-data`, {
+    const res = await staffFetch(`${SUPABASE_URL}/functions/v1/admin-data`, {
       method: 'POST',
       headers: await staffHeaders(),
       body: JSON.stringify({ action, ...params })
@@ -1481,7 +1489,7 @@ MTNS MADE Team`;
 
       try {
         // Call the send-email Edge Function (staff login required)
-        const response = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
+        const response = await staffFetch(`${SUPABASE_URL}/functions/v1/send-email`, {
           method: 'POST',
           headers: await staffHeaders(),
           body: JSON.stringify({
@@ -1609,7 +1617,7 @@ MTNS MADE Team`;
 
       try {
         // Call the admin-update-member Edge Function
-        const response = await fetch(`${SUPABASE_URL}/functions/v1/admin-update-member`, {
+        const response = await staffFetch(`${SUPABASE_URL}/functions/v1/admin-update-member`, {
           method: 'POST',
           headers: await staffHeaders(),
           body: JSON.stringify({
@@ -1758,7 +1766,7 @@ MTNS MADE Team`;
 
         // Reuse the existing, tested approve flow to sync to Webflow and publish.
         saveBtn.textContent = 'Publishing...';
-        const response = await fetch(`${SUPABASE_URL}/functions/v1/manage-opportunity`, {
+        const response = await staffFetch(`${SUPABASE_URL}/functions/v1/manage-opportunity`, {
           method: 'POST',
           headers: await staffHeaders(),
           body: JSON.stringify({ opportunityId: created.id, action: 'approve' }),
@@ -2062,7 +2070,7 @@ MTNS MADE Team`;
         btn.textContent = 'Approving...';
 
         try {
-          const response = await fetch(`${SUPABASE_URL}/functions/v1/manage-event`, {
+          const response = await staffFetch(`${SUPABASE_URL}/functions/v1/manage-event`, {
             method: 'POST',
             headers: await staffHeaders(),
             body: JSON.stringify({
@@ -2106,7 +2114,7 @@ MTNS MADE Team`;
         btn.textContent = 'Rejecting...';
 
         try {
-          const response = await fetch(`${SUPABASE_URL}/functions/v1/manage-event`, {
+          const response = await staffFetch(`${SUPABASE_URL}/functions/v1/manage-event`, {
             method: 'POST',
             headers: await staffHeaders(),
             body: JSON.stringify({
@@ -2168,7 +2176,7 @@ MTNS MADE Team`;
         btn.textContent = 'Approving...';
 
         try {
-          const response = await fetch(`${SUPABASE_URL}/functions/v1/manage-opportunity`, {
+          const response = await staffFetch(`${SUPABASE_URL}/functions/v1/manage-opportunity`, {
             method: 'POST',
             headers: await staffHeaders(),
             body: JSON.stringify({ opportunityId: oppId, action: 'approve' }),
@@ -2209,7 +2217,7 @@ MTNS MADE Team`;
         btn.textContent = 'Rejecting...';
 
         try {
-          const response = await fetch(`${SUPABASE_URL}/functions/v1/manage-opportunity`, {
+          const response = await staffFetch(`${SUPABASE_URL}/functions/v1/manage-opportunity`, {
             method: 'POST',
             headers: await staffHeaders(),
             body: JSON.stringify({
@@ -2290,7 +2298,7 @@ MTNS MADE Team`;
         btn.textContent = 'Deleting...';
 
         try {
-          const response = await fetch(`${SUPABASE_URL}/functions/v1/admin-tools`, {
+          const response = await staffFetch(`${SUPABASE_URL}/functions/v1/admin-tools`, {
             method: 'POST',
             headers: await staffHeaders(),
             body: JSON.stringify({ action: 'delete-project', projectId }),
@@ -2323,7 +2331,7 @@ MTNS MADE Team`;
         btn.disabled = true;
         btn.textContent = 'Deleting...';
         try {
-          const response = await fetch(`${SUPABASE_URL}/functions/v1/admin-tools`, {
+          const response = await staffFetch(`${SUPABASE_URL}/functions/v1/admin-tools`, {
             method: 'POST',
             headers: await staffHeaders(),
             body: JSON.stringify({ action: 'delete-opportunity', opportunityId: oppId }),
@@ -3352,7 +3360,7 @@ MTNS MADE Team`;
     }
 
     try {
-      await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
+      await staffFetch(`${SUPABASE_URL}/functions/v1/send-email`, {
         method: 'POST',
         headers: await staffHeaders(),
         body: JSON.stringify({ to, cc, subject, text: body, html: bodyHtml || body.replace(/\n/g, '<br>') }),
@@ -3381,7 +3389,7 @@ MTNS MADE Team`;
           const noteHtml = memberNote ? `<br><br>${escHtml(memberNote).replace(/\n/g, '<br>')}` : '';
           const memberBody = `Hi ${firstName},\n\nWe wanted to let you know that your support request has been resolved.\n\nRequest: ${task.title}${noteText}\n\nIf you have any further questions or need anything else, feel free to reach out at hello@mtnsmade.com.au.\n\nThanks,\nThe MTNS MADE Team`;
           const memberBodyHtml = `Hi ${escHtml(firstName)},<br><br>We wanted to let you know that your support request has been resolved.<br><br>Request: ${escHtml(task.title)}${noteHtml}<br><br>If you have any further questions or need anything else, feel free to reach out at hello@mtnsmade.com.au.<br><br>Thanks,<br>The MTNS MADE Team`;
-          await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
+          await staffFetch(`${SUPABASE_URL}/functions/v1/send-email`, {
             method: 'POST',
             headers: await staffHeaders(),
             body: JSON.stringify({ to: memberEmail, cc: 'hello@mtnsmade.com.au', subject: memberSubject, text: memberBody, html: memberBodyHtml }),

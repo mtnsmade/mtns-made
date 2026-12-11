@@ -133,6 +133,7 @@ export async function handleMemberEvent(supabase: Db, member: VerifiedMember, bo
       }
       const { error } = await supabase.from('events').delete().eq('id', ev.id).eq('memberstack_id', member.id);
       if (error) throw error;
+      await recordActivity(supabase, member, 'event_delete', { type: 'event', id: ev.id, name: ev.name, slug: null });
       return jsonResponse({ success: true });
     }
   }
