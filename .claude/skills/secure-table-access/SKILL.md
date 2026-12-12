@@ -11,17 +11,17 @@ The order of steps matters more than anything else here. Revoking a grant before
 
 ## 1. Enumerate every client call first
 
-Search both `src/scripts/` and `dist/scripts/` (dist is what the live site serves; they can differ) for every call on the table:
+Search `src/scripts/` (the live site serves a build of it) for every call on the table:
 
 ```bash
-grep -rn -E "from\(['\"]<table>['\"]\)" src/scripts dist/scripts
+grep -rn -E "from\(['\"]<table>['\"]\)" src/scripts
 ```
 
 For each hit, record the verb (select, insert, update, delete, upsert), the columns, and the filter. A fixed-width regex window misses chained calls, so read each one. Also check `.rpc(` calls and direct `fetch` to `/rest/v1/<table>`. Edge functions use the service role and are not affected by grant changes.
 
 Decide per call: stays public (only public columns, no private data), or moves behind a function.
 
-Then find out which copy of each script the live site actually loads. Pages embed scripts from jsDelivr (`cdn.jsdelivr.net/gh/mtnsmade/mtns-made@<ref>/...`) or GitHub Pages, and some embeds are pinned to an old commit, so a fix on `main` may never be served. Fetch the live pages and list every `mtns-made` script URL; any pinned embed has to be updated in Webflow before the revoke. (2026-11-20: the directory pages were pinned to a February commit, and the members revoke broke all 10 of them.)
+Then find out which copy of each script the live site actually loads. Pages load them from GitHub Pages (`mtnsmade.github.io/mtns-made/scripts/<name>.js`), which follows `main`. Fetch the live HTML of every page and confirm that: an embed pinned to an old commit kept running old code and broke all ten directory pages in November 2026.
 
 ## 2. Server side: verify, then scope
 
@@ -36,7 +36,7 @@ Every query uses the verified member ID. A `memberstack_id` or member ID in the 
 
 ## 3. Client side
 
-Get the token with `await window.$memberstackDom.getMemberCookie()` (a JWT string; this Memberstack version has no `getMemberToken`, confirmed 2026-11-20) and send it as `X-Member-Token` with the public key headers. Handle a 401 with a clear message (log in again) rather than a silent empty state. Rebuild `dist/scripts` after editing `src/scripts`.
+Get the token with `await window.$memberstackDom.getMemberCookie()` (a JWT string; this Memberstack version has no `getMemberToken`, confirmed 2026-11-20) and send it as `X-Member-Token` with the public key headers. Handle a 401 with a clear message (log in again) rather than a silent empty state.
 
 ## 4. Deploy in this order
 

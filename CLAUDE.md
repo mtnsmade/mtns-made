@@ -10,34 +10,22 @@ MTNS MADE is a Blue Mountains creative community platform with:
 - **Webflow** for CMS and frontend
 
 ## Credentials
-All API keys and tokens are in `cred.env` (gitignored). **Always read this file first** before searching elsewhere for keys, URLs, or tokens:
-```
-/Users/paulmosig/Desktop/MTNS MADE TEMP/warp/mtns-made/cred.env
-```
+All API keys and tokens are in `cred.env` (gitignored). **Always read this file first** before searching elsewhere for keys, URLs, or tokens. It sits in the root of the main checkout; git worktrees don't have a copy.
 Contains: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WEBFLOW_API_TOKEN`, `WEBFLOW_*_COLLECTION_ID`, `WEBFLOW_SITE_ID`, `MAILCHIMP_*`.
 Anthropic API key is in `scripts/populate-subdirectories/.env` — model must be from the Claude 4 series (key has no access to Claude 3).
 Supabase CLI and Management API token is `SUPABASE_ACCESS_TOKEN` in `cred.env`. Load it before any `supabase` command. Don't run `supabase login` or use the macOS keychain login: that is one login for the whole Mac and belongs to another project (Crofter).
 
 ## Key Files
 - `supabase/functions/memberstack-webhook/index.ts` - Member lifecycle events
-- `supabase/functions/sync-member/index.ts` - Sync member to Webflow
+- `supabase/functions/sync-to-webflow/index.ts` - Sync members, projects and events to Webflow
 - `src/scripts/member-edit-profile-supabase.js` - Profile editing
 - `src/scripts/member-projects-supabase.js` - Project CRUD
 - `src/scripts/member-events-supabase.js` - Event submissions
 - `src/scripts/admin-dashboard.js` - Admin interface
 
-## Which script version the live site loads
+## How the live site loads scripts
 
-Pushing to `main` does not always change what the live site runs. Webflow pages embed scripts in three ways, set in each page's or template's custom code:
-- `cdn.jsdelivr.net/gh/mtnsmade/mtns-made@main/...`: follows `main` (jsDelivr can cache for a while).
-- `cdn.jsdelivr.net/gh/mtnsmade/mtns-made@<commit>/...`: **pinned**. Never changes until someone edits the embed in Webflow and publishes.
-- `mtnsmade.github.io/mtns-made/scripts/...`: GitHub Pages build of `dist/`, follows `main`.
-
-Before relying on a script change being live, and always before any database permission change that an old script version could hit, fetch the live pages and list every `mtns-made` script URL. If a page is pinned, the fix has to include updating the embed in Webflow (template Page settings > Custom code; also check Embed elements and Site settings) and publishing to the custom domain. Then confirm the live HTML serves the new URL.
-
-Pinned embeds as of 2026-11-23: Directories template (`/directories/*`) `directory-filter.js@73e9a29`; homepage `page-loader.js@f5c5003`.
-
-Incident 2026-11-20 to 23: `directory-filter.js` was fixed on `main`, but the Directories template was still pinned to a February commit, so all 10 directory pages showed "Error loading members" after a database change. Fixed by updating the embed to the new commit and republishing.
+See section 4 of `docs/HANDOVER.md`. In short: live pages load our scripts from GitHub Pages (`mtnsmade.github.io/mtns-made/scripts/<name>.js`), built from `src/scripts/` on every push to `main`. Never use jsDelivr for our own scripts. Check the live HTML before any database permission change.
 
 ## Pending Tasks
 
@@ -76,7 +64,7 @@ Key open items:
 
 ### Data Consistency Check
 **Edge Function:** `check-consistency`
-**Schedule:** Daily at 6:00 AM AEST (via pg_cron)
+**Schedule:** Weekly, Mondays 19:00 UTC (via pg_cron)
 
 Compares member data across Memberstack, Supabase, and Webflow to identify:
 - **Missing from Supabase:** Active Memberstack members not in database
@@ -84,21 +72,10 @@ Compares member data across Memberstack, Supabase, and Webflow to identify:
 - **Status Mismatches:** Subscription status differs between systems
 - **Orphaned Records:** Records in Supabase/Webflow but not in Memberstack
 
-**Manual Trigger:**
-```bash
-curl -X POST "https://epszwomtxkpjegbjbixr.supabase.co/functions/v1/check-consistency" \
-  -H "Content-Type: application/json" -d "{}"
-```
-
-**Last Check Results (March 2026):**
-- 212 status mismatches (Memberstack inactive, Supabase active)
-- 237 orphaned records (in Supabase but not in Memberstack)
-- 0 critical issues
-
-**Note:** Run migration `023_consistency_reports.sql` in Supabase SQL Editor to enable report storage and daily cron.
+**Manual trigger:** the function only accepts internal callers. Send the internal secret (see `_shared/auth.ts`), or run it from the database the way the cron job does.
 
 ---
 
 ## Credentials Location
 - Supabase URL: `https://epszwomtxkpjegbjbixr.supabase.co`
-- Edge functions deployed via `supabase functions deploy <name> --no-verify-jwt`
+- Edge functions deployed via `supabase functions deploy <name> --no-verify-jwt --project-ref epszwomtxkpjegbjbixr`

@@ -1201,8 +1201,8 @@
       // membership_type_id was never set anywhere in this upsert, meaning any
       // member whose FIRST Supabase row gets created through this recovery
       // path (see comment below) ended up with membership_type_id stuck null
-      // forever - found 2026-08-31 via a real member ([member], a Memberstack
-      // member since July with no Supabase row until she saved this page in
+      // forever - found 2026-08-31 via a real member (a Memberstack
+      // member since July with no Supabase row until they saved this page in
       // August). Resolve it from the same slug already read for display elsewhere
       // in this file; only include it when it actually resolves, so a lookup
       // failure can't clobber an already-correct value on a routine edit.

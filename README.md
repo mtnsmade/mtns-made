@@ -1,134 +1,27 @@
-# MTNS Made - Webflow Scripts
+# MTNS MADE
 
-## 📋 STEP 1: Add This Code to Webflow
+Code behind [mtnsmade.com.au](https://www.mtnsmade.com.au), the Blue Mountains creative community site. The site itself is built in Webflow. This repo holds what runs alongside it.
 
-**Copy this ENTIRE code block to: Webflow → Site Settings → Custom Code → Head Code**
+**Start with [docs/HANDOVER.md](docs/HANDOVER.md).** It explains how the systems fit together and how to change things safely.
 
-```html
-<script>
-(function() {
-  // UNCOMMENT the next line to force PRODUCTION mode (test before going live!)
-  // window.SCRIPT_BASE_URL = 'https://mtnsmade.github.io/mtns-made/src';
-  
-  const isDev = location.hostname.includes('.webflow.io');
-  const baseUrl = window.SCRIPT_BASE_URL || (isDev 
-    ? 'http://localhost:3000/src' 
-    : 'https://mtnsmade.github.io/mtns-made/src');
-  
-  // Scripts that load on EVERY page
-  window.globalScripts = ['alert'];  // Add your global scripts here
-  
-  // Load the router
-  const script = document.createElement('script');
-  script.src = baseUrl + '/router.js';
-  document.head.appendChild(script);
-})();
-</script>
-```
+| Folder | What it holds |
+|---|---|
+| `src/scripts/` | Browser scripts the Webflow pages load |
+| `supabase/functions/` | Edge functions that keep Memberstack, Supabase and Webflow in step |
+| `supabase/migrations/` | Database changes, in order |
+| `supabase/scripts/` | Membership pricing change tools (`track2-*`) |
+| `scripts/site-checks/` | Checks to run before and after a site change |
+| `scripts/` | Other maintenance tools |
+| `docs/` | Handover guide and planning notes |
 
-## ✅ STEP 2: Test Your Setup
+## Working on the browser scripts
 
-1. Publish your Webflow site
-2. Open your .webflow.io site
-3. Open browser console (F12)
-4. You should see "Alert script loaded!" after 5 seconds
-
-## 🛠 Development
-
-### Start Development Server
 ```bash
-npm run dev
+npm ci
+npm run dev     # local server on port 3000
+npm run build   # test build into dist/ (not kept in git)
 ```
 
-### Create New Script
-```bash
-npm run new-script my-script-name
-```
+Every push to `main` builds the scripts and publishes them to GitHub Pages, so **a push to `main` changes the live site**.
 
-### Build for Production
-```bash
-npm run build
-```
-
-## 📁 Project Structure
-
-```
-mtns-made/
-├── src/
-│   ├── router.js          # Script router (don't modify)
-│   └── scripts/           # Your scripts go here
-│       └── alert.js       # Example script
-├── dist/                  # Production build (auto-generated)
-├── .github/
-│   └── workflows/
-│       └── deploy.yml     # GitHub Pages deployment
-└── package.json
-```
-
-## 🚢 Deploy to GitHub Pages
-
-1. **Initialize Git:**
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial setup"
-   ```
-
-2. **Create GitHub Repository:**
-   - Go to https://github.com/new
-   - Name it: **mtns-made**
-   - Don't initialize with README
-   - Create repository
-
-3. **Push to GitHub:**
-   ```bash
-   git remote add origin https://github.com/mtnsmade/mtns-made.git
-   git push -u origin main
-   ```
-
-4. **Enable GitHub Pages:**
-   - Go to https://github.com/mtnsmade/mtns-made/settings/pages
-   - Under "Source", select **GitHub Actions**
-   - Save
-
-5. **Deploy:**
-   Every push to main will auto-deploy!
-
-## 📝 Adding Scripts
-
-### Global Script (loads on every page)
-1. Create: `src/scripts/my-script.js`
-2. Update embed code: `window.globalScripts = ['my-script'];`
-3. Publish Webflow
-
-### Page-Specific Script
-1. Create: `src/scripts/contact-form.js`
-2. In page settings add:
-   ```html
-   <script>window.pageScript = 'contact-form';</script>
-   ```
-3. Publish Webflow
-
-## 🆘 Troubleshooting
-
-- **Scripts not loading?** Check browser console (F12)
-- **Dev server running?** Should see "VITE ready" in terminal
-- **Published Webflow?** Required after adding embed code
-- **Hard refresh:** Cmd+Shift+R (Mac) or Ctrl+F5 (Windows)
-
-## 📚 Learn More
-
-- [Full Documentation](https://github.com/julianmemberstack/webflow-vibe-scripts)
-- [Report Issues](https://github.com/julianmemberstack/webflow-vibe-scripts/issues)
-
-## 🔧 Your Project Configuration
-
-- **GitHub Username:** mtnsmade
-- **Repository:** mtns-made
-- **Webflow Domain:** mtns-made.webflow.io
-- **Production Domain:** mtnsmade.com.au
-- **GitHub Pages URL:** https://mtnsmade.github.io/mtns-made
-
----
-
-*This project was created with [create-webflow-scripts](https://www.npmjs.com/package/create-webflow-scripts)*
+This repo is public. Never commit keys, member details or security notes.

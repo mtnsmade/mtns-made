@@ -2,8 +2,8 @@
 // Runs weekly. Checks that every currently active, paying member is actually
 // visible on the live site — not just correctly flagged in our own database.
 //
-// Built after the 2026-07-28/29 investigation into [member] and Theatre
-// Technician both being invisible on the site despite being fully correct in
+// Built after the 2026-07-28/29 investigation into two members
+// both being invisible on the site despite being fully correct in
 // Webflow: the root cause was a stale full-site publish, not bad member data.
 // This job targets exactly that class of bug:
 //

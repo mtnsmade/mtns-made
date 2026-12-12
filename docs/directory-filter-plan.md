@@ -56,8 +56,8 @@ A script (`directory-filter.js`) to:
 3. Work alongside Finsweet for the sub-directory filtering
 
 ### Data Files Reference
-- `/Users/paulmosig/Downloads/MTNS MADE - Directories (1).csv` - Parent directories
-- `/Users/paulmosig/Downloads/MTNS MADE - Sub Directories (1).csv` - Sub-directories with parent mapping
+- `Directories CSV export from Webflow` - Parent directories
+- `Sub Directories CSV export from Webflow` - Sub-directories with parent mapping
 
 ### Parent → Sub-Directory Mapping (from CSV)
 Photography sub-directories:

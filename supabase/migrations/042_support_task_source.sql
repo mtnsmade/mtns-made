@@ -22,9 +22,9 @@ alter table support_tasks
 alter table support_tasks
   add constraint support_tasks_source_check check (source in ('member', 'internal'));
 
--- Backfill the one real member-submitted ticket that already exists ([member]
--- [member], 2026-09-16, submitted before this column existed).
+-- Backfill the one real member-submitted ticket that already exists
+-- (2026-09-16, submitted before this column existed). It also set that row's
+-- submitted_email; the address is left out here because this repo is public.
 update support_tasks
-set source = 'member',
-    submitted_email = '[email]'
+set source = 'member'
 where id = 'b41c0609-08b2-42b8-99ff-972bd1b5aa17';
