@@ -72,18 +72,34 @@ export function getActivePlanConnection(
   return planConnections?.find((p) => isActiveStatus(p.status));
 }
 
-// Resolve a Memberstack member's membership_type_id via a two-tier lookup:
+// Plans that grant access to something extra but say nothing about a member's
+// tier. A member can hold one alongside their membership plan, so these are
+// skipped when choosing which plan decides the type - otherwise the answer
+// would depend on the order Memberstack happens to return the connections in.
+export const ADD_ON_PLAN_IDS = new Set([
+  'pln_brand-kit-access-03pk030u',
+  'pln_admin-o4hk0j5b',
+]);
+
+// Resolve a Memberstack member's membership_type_id via a three-tier lookup,
+// considering only active, non-add-on plan connections:
 //
-// 1. The active plan's planName, matched against membership_types.name.
-// 2. customFields['membership-type'] - a SLUG set by the signup form at
+// 1. The plan's planId, via MEMBERSTACK_PLAN_IDS above. Two live tier plans
+//    don't match their type by name ("Creative Spaces & Suppliers" is type
+//    "Spaces / Suppliers", "Medium/Large Business" is type "Large Business"),
+//    so without this step a stale custom field decided their type. The legacy
+//    "MTNS MADE Membership" and complimentary plans are deliberately not in
+//    the map: for them the custom field is the only record of type.
+// 2. The plan's planName, matched against membership_types.name.
+// 3. customFields['membership-type'] - a SLUG set by the signup form at
 //    account-creation time, before any plan is attached - matched against
 //    membership_types.slug.
 //
-// These are genuinely different columns holding genuinely different value
-// formats (e.g. name "Large Business" vs slug "large-business"). Comparing
-// the slug against .name (or vice versa) is the exact bug this module exists
-// to stop being reintroduced - it's happened independently in at least two
-// places already.
+// Names and slugs are genuinely different columns holding genuinely different
+// value formats (e.g. name "Large Business" vs slug "large-business").
+// Comparing the slug against .name (or vice versa) is the exact bug this
+// module exists to stop being reintroduced - it's happened independently in
+// at least two places already.
 export async function resolveMembershipTypeId(
   // deno-lint-ignore no-explicit-any
   supabase: any,
@@ -92,12 +108,24 @@ export async function resolveMembershipTypeId(
     customFields?: MemberstackCustomFields | null;
   }
 ): Promise<string | null> {
-  const activePlan = getActivePlanConnection(member.planConnections);
-  if (activePlan?.planName) {
+  const tierPlans = (member.planConnections || []).filter(
+    (p) => isActiveStatus(p.status) && !(p.planId && ADD_ON_PLAN_IDS.has(p.planId))
+  );
+
+  for (const plan of tierPlans) {
+    const mappedSlug = getMembershipTypeSlugByPlanId(plan.planId);
+    if (mappedSlug) {
+      const id = await getMembershipTypeIdBySlug(supabase, mappedSlug);
+      if (id) return id;
+    }
+  }
+
+  const firstTierPlan = tierPlans[0];
+  if (firstTierPlan?.planName) {
     const { data } = await supabase
       .from('membership_types')
       .select('id')
-      .ilike('name', activePlan.planName)
+      .ilike('name', firstTierPlan.planName)
       .maybeSingle();
     if (data?.id) return data.id;
   }
