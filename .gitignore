@@ -1,4 +1,12 @@
 node_modules
+
+# Build output: GitHub Actions builds and publishes it on every push to main
+dist/
+
+# Machine files
+.DS_Store
+supabase/.temp/
+
 .env
 *.env
 scripts/**/results-*.json
@@ -21,3 +29,6 @@ docs/mast-transition-plan.md
 
 # Two-agent coordination state: local only (repo is public)
 .coordination/
+
+# Magazine source files (contributor contact details): never commit
+magazine stories/

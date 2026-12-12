@@ -211,7 +211,7 @@ serve(async (req) => {
       };
     } else {
       // Orphaned Memberstack account with no matching members row (seen for
-      // real this session - Taru Tuohiniemi). Don't drop the ticket - create
+      // real this session). Don't drop the ticket - create
       // it anyway using what the client already has from Memberstack, and
       // flag it so staff know member_id linkage failed (the completion email
       // in admin-dashboard.js needs a real member_id to ever fire for this one).

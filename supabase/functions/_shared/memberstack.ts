@@ -177,7 +177,7 @@ export async function syncMembershipTypeCustomField(
 
 // Find a slug that doesn't collide with an existing member. Added 2026-08-11
 // after createMember (memberstack-webhook) had no uniqueness handling at all -
-// two real, different members sharing a name (both "Reece McMillan") produced
+// two real, different members sharing a name produced
 // the same slug, and the second signup's insert hard-failed on
 // members_slug_key with no fallback, completely blocking that member's
 // account creation. Shared here (not duplicated per-caller) specifically so

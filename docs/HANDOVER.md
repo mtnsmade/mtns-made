@@ -1,6 +1,6 @@
 # MTNS MADE: handover guide
 
-How the MTNS MADE website works, where everything lives, and how to change it safely. Written for whoever looks after the site next. Last updated 29 November 2026.
+How the MTNS MADE website works, where everything lives, and how to change it safely. Written for whoever looks after the site next. Last updated 13 December 2026.
 
 Read this first, then `CLAUDE.md` (working notes) and `ROADMAP.md` (planned work).
 
@@ -9,8 +9,8 @@ Read this first, then `CLAUDE.md` (working notes) and `ROADMAP.md` (planned work
 1. **Get access** to each account in section 1. Ask the MTNS MADE team for invites. Never share logins.
 2. **Install:**
    - git;
-   - Node 20 (`npm ci`, for building `dist/`);
-   - the Supabase CLI, then run `supabase login` and `supabase link --project-ref epszwomtxkpjegbjbixr`;
+   - Node 20 (`npm ci`, for running or building the scripts locally);
+   - the Supabase CLI, then set `SUPABASE_ACCESS_TOKEN` from your own Supabase account (or run `supabase login`) and run `supabase link --project-ref epszwomtxkpjegbjbixr`;
    - Python 3 (for the site checks).
 3. **Create `cred.env`** in the repo root, with the key names in section 5. It's gitignored. Get the values from the account owners, never from chat or email history.
 4. **Run the site checks once** (section 6) to make your own baseline before you change anything.
@@ -28,7 +28,7 @@ Webflow has a staging domain, `mtns-made.webflow.io`. In the Designer's publish 
 | **Google Workspace (Gmail API)** | Sends the site's emails (reminders, notifications, contact forms) through a service account. Code: `supabase/functions/_shared/gmail.ts`. | Google Workspace |
 | **Mailchimp** | Newsletter lists. | Mailchimp account |
 | **GitHub** (`mtnsmade/mtns-made`, public) | This repo. It holds the front-end scripts Webflow loads, the edge functions and the database migrations. | GitHub organisation |
-| **jsDelivr and GitHub Pages** | Serve the scripts in this repo to the live site (see section 4). No account needed. | none |
+| **GitHub Pages** | Serves the scripts in this repo to the live site (see section 4). Part of the GitHub account. | none |
 | **Domain registrar and DNS** | The four domains above. | Registrar account |
 
 ## 2. How the pieces talk to each other
@@ -67,22 +67,36 @@ This table comes from the migrations in `supabase/migrations/`. The live list is
 
 ## 4. How the live site gets its scripts (read this before changing any script)
 
-Webflow pages load the scripts in `src/scripts/` (and `dist/`) in one of three ways. Which one is set in each page's or template's custom code in Webflow:
+Every live page loads our scripts from GitHub Pages: `https://mtnsmade.github.io/mtns-made/scripts/<name>.js`. Every push to `main` builds `src/scripts/` and publishes it (`.github/workflows/deploy.yml`). Browsers keep each file for 10 minutes.
 
-1. `cdn.jsdelivr.net/gh/mtnsmade/mtns-made@main/...` follows `main`. jsDelivr can cache for up to a day, so purge it at `https://purge.jsdelivr.net/gh/mtnsmade/mtns-made@main/<path>`.
-2. `cdn.jsdelivr.net/gh/mtnsmade/mtns-made@<commit>/...` is **pinned** to one commit. Pushing to `main` changes nothing here. To ship a fix, edit the embed in Webflow (Page settings, Custom code; also check Embed elements and Site settings), change the commit, publish, then confirm the live HTML loads the new URL.
-3. `mtnsmade.github.io/mtns-made/...` is the GitHub Pages build of `dist/`. It's rebuilt by `.github/workflows/deploy.yml` on every push to `main`.
+- **`src/scripts/` is the only source.** The build output (`dist/`) isn't kept in git.
+- **Never load our scripts from jsDelivr.** Its `@main` links are kept in visitors' browsers for 7 days, and links to a commit never update. All embeds were moved to GitHub Pages on 12 December 2026.
+- **Two pages use a small loader, `router.js`:** `/join/signup/2026` (loads `member-signup-2026`) and `/profile/onboarding` (loads `member-onboarding-supabase`). Each page names its script in `window.pageScript`. On `.webflow.io` the loader looks for a local dev server (`npm run dev`), so these two pages only work fully on the live domain.
+- **Two scripts are on every page** (Site settings, Custom code, Footer): `nav-2025.js` and `newsletter-subscribe.js`.
 
-`src/scripts/` is the source. `dist/` is a minified build of it (`npm run build`, using Vite), and it is **committed to git**. So an embed that loads a `dist/` path only changes after you rebuild, commit and push `dist/`, which `npm run deploy` does in one step. Read the embed URL to see which file a page uses: `.../src/scripts/x.js` or `.../dist/scripts/x.js`.
+| Page | Script |
+|---|---|
+| Home | `page-loader.js` |
+| `/directories/*` | `directory-filter.js` |
+| `/members/*` | `contact-member-form.js` |
+| `/opportunities/jobs` | `opportunities-display.js` |
+| `/opportunities/list` | `member-opportunities-supabase.js` |
+| `/profile/start` | `profile-checklist-supabase.js` |
+| `/profile/edit-profile` | `member-edit-profile-supabase.js` |
+| `/profile/edit-portfolio` | `member-projects-supabase.js` |
+| `/profile/suggest-an-event` | `member-events-supabase.js` |
+| `/profile/messages` | `member-messages.js` |
+| `/profile/support` | `member-support-form.js` |
+| `/admin/dashboard` | `admin-dashboard.js` |
 
-To see which scripts each live page loads, and whether any pin is behind `main`, run the site checks (section 6). The `scripts` check fails when a pinned embed is out of date. A stale pin broke all ten directory pages from 20 to 23 November 2026.
+Checked against every live page on 13 December 2026. Before a database permission change, check the live HTML again: an old script version on one page can break. A stale embed broke all ten directory pages from 20 to 23 November 2026.
 
 ## 5. Making changes
 
 **Edge functions** (`supabase/functions/<name>/index.ts`):
 
 ```bash
-supabase functions deploy <name> --no-verify-jwt
+supabase functions deploy <name> --no-verify-jwt --project-ref epszwomtxkpjegbjbixr
 ```
 
 This needs the Supabase CLI, logged in and linked (section 0). Shared code is in `supabase/functions/_shared/` and is bundled into each function at deploy time, so redeploy every function that imports a file you change. To list them:
@@ -106,12 +120,12 @@ To confirm a deploy:
 - Its Logs tab shows the next calls without errors.
 - For member-facing functions, do the action once as a test member, then check the next `check-consistency` report. Secrets are set in Supabase (Edge Functions, Secrets), never in code. They include `SUPABASE_SERVICE_ROLE_KEY`, `MEMBERSTACK_API_KEY`, `MEMBERSTACK_WEBHOOK_SECRET`, `WEBFLOW_API_TOKEN`, `MTNSMADE_NEW_API`, `GMAIL_SERVICE_ACCOUNT_JSON`, `INTERNAL_FN_SECRET`, `ADMIN_EMAIL` and `ANTHROPIC_API_KEY`.
 
-**Database changes:** add a numbered file in `supabase/migrations/` and apply it. A table that the browser can read needs the right grants and row-level security. Check before you change any permission: an old pinned script may still read that table (see section 4).
+**Database changes:** add a numbered file in `supabase/migrations/` and apply it. A table that the browser can read needs the right grants and row-level security. Check before you change any permission: an old script version may still read that table (see section 4).
 
 **Front-end scripts:**
 1. Edit the file in `src/scripts/`.
 2. Push to `main`.
-3. Check whether any page pins the file (run `check.py` and look at `pinned_scripts` in its report). If one does, update its embed in Webflow and publish.
+3. Wait for the "Build and Deploy to GitHub Pages" action to finish, then allow 10 minutes for browser caches. No Webflow publish is needed.
 
 **Webflow pages and templates:**
 - Make changes in the Designer.
@@ -167,7 +181,7 @@ Both are optional.
 ## 6a. Rolling back
 
 - **Webflow:** Site settings, Backups. Restoring a backup also rolls back CMS content edited since then, including member changes the sync made. So for a small mistake, it's usually better to undo the change by hand and republish. Keep the old section hidden, not deleted, until the new one has been live for a while, and the undo becomes a one-click swap.
-- **Scripts:** revert the commit and push. For a pinned embed, set it back to the previous commit and publish.
+- **Scripts:** revert the commit and push.
 - **Edge functions:** redeploy the previous version from git (`git checkout <commit> -- supabase/functions/<name>`, then deploy).
 
 After a change to anything a member uses, also watch these for a week:
@@ -180,4 +194,3 @@ After a change to anything a member uses, also watch these for a week:
 See `ROADMAP.md` and the Known Issues section of `CLAUDE.md`. Fix or note these before handover:
 
 - `publish-site` works (fixed June to July 2026; a cancellation on 20 November 2026 removed the member's pages within seconds). To see when the site was last published, check each custom domain's publish time, or the timestamp in the live HTML. Webflow's site-level `lastPublished` doesn't move for custom-domain publishes. Callers don't wait for `publish-site`, and it returns 200 even if Webflow refuses, so confirm on the live site.
-- `CLAUDE.md` says the consistency check runs daily. Migration `034` changed it to weekly (Mondays).

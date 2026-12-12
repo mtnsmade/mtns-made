@@ -1,5 +1,5 @@
--- Schedule weekly member visibility stocktake (Hannah's request after the
--- Lucas Corroto / Theatre Technician visibility investigation)
+-- Schedule weekly member visibility stocktake (requested after
+-- two complete profiles were found missing from the live site)
 -- Runs Monday 6:30am AEST, after daily-consistency-check (6:00am) and
 -- daily-lapsed-member-cleanup (6:15am) to keep report emails staggered.
 -- pg_cron uses UTC: 19:30 UTC = 6:30 AM AEST (UTC+11) / 5:30 AEDT (UTC+10)

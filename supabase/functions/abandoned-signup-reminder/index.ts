@@ -5,7 +5,7 @@
  * members created via the two-step signup flow (signupMemberEmailPassword,
  * then a separate purchasePlansWithCheckout redirect) who never completed
  * checkout at all - no plan connection was ever attached, not even one
- * that later lapsed. Confirmed real via a live case, Misty McPhail,
+ * that later lapsed. Confirmed real via a live case,
  * 2026-09-17.
  *
  * This is a genuinely different population from the ones onboarding-reminder
