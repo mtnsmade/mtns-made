@@ -8,8 +8,9 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { requireInternal, authErrorResponse } from '../_shared/auth.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { sendEmail, FROM_SUPPORT } from '../_shared/gmail.ts';
+import { sendEmail, FROM_HELLO, FROM_SUPPORT } from '../_shared/gmail.ts';
 import { hasActivePlan, getMembershipPaymentState, recordPaymentState } from '../_shared/memberstack.ts';
+import { buildPaymentEmail, paymentEmailsDue, type PaymentEmailKind } from '../_shared/payment-emails.ts';
 
 // Environment variables
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
@@ -17,6 +18,13 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '
 const MEMBERSTACK_API_KEY = Deno.env.get('MEMBERSTACK_API_KEY') || '';
 const WEBFLOW_API_TOKEN = Deno.env.get('WEBFLOW_API_TOKEN') || '';
 const ADMIN_EMAIL = Deno.env.get('ADMIN_EMAIL') || 'support@mtnsmade.com.au';
+
+// The payment-problem emails to members are a DRY RUN unless this secret is the
+// string 'true'. In a dry run nothing is sent and nothing is marked as sent; the
+// admin address gets a nightly list of who WOULD be emailed. Rolled out the same
+// way as the other member-facing emails: watch the list for a week, then turn it
+// on with `supabase secrets set PAYMENT_EMAILS_LIVE=true`.
+const PAYMENT_EMAILS_LIVE = Deno.env.get('PAYMENT_EMAILS_LIVE') === 'true';
 
 // Webflow config
 const WEBFLOW_API_BASE = 'https://api.webflow.com/v2';
@@ -315,6 +323,77 @@ async function sendReconciliationReport(fixes: ReconciliationFix[]): Promise<voi
   });
 }
 
+// Payment-problem emails (copy and due-date rules live in
+// _shared/payment-emails.ts). Only members who are STILL failing in Memberstack
+// tonight are considered, so someone who has just fixed their card is never
+// emailed. In a dry run (PAYMENT_EMAILS_LIVE not 'true') nothing is sent or
+// marked; the admin summary lists who would be. Returns a short sentence for
+// the job's summary line.
+async function sendPaymentProblemEmails(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  failingNow: Map<string, { email: string; firstName: string }>
+): Promise<string> {
+  const { data: rows, error } = await supabase
+    .from('member_payment_status')
+    .select('memberstack_id, payment_failing_since, first_email_sent_at, reminder_email_sent_at');
+  if (error) {
+    console.error('Could not load payment email markers:', error.message);
+    return ' Payment emails: could not load markers.';
+  }
+
+  const now = new Date();
+  const items: Array<{ email: string; name: string; kind: PaymentEmailKind; result: string }> = [];
+
+  for (const row of rows || []) {
+    const who = failingNow.get(row.memberstack_id);
+    if (!who || !who.email) continue;
+
+    for (const kind of paymentEmailsDue(row, now)) {
+      if (!PAYMENT_EMAILS_LIVE) {
+        items.push({ email: who.email, name: who.firstName, kind, result: 'dry run, not sent' });
+        continue;
+      }
+      try {
+        const { subject, html, text } = buildPaymentEmail(kind, who.firstName);
+        const sent = await sendEmail({ to: who.email, subject, html, text, from: FROM_HELLO });
+        if (!sent.success) throw new Error(sent.error || 'send failed');
+
+        // Mark as sent only after the send succeeded, so a failure is retried tomorrow.
+        const column = kind === 'first' ? 'first_email_sent_at' : 'reminder_email_sent_at';
+        const { error: markError } = await supabase
+          .from('member_payment_status')
+          .update({ [column]: new Date().toISOString() })
+          .eq('memberstack_id', row.memberstack_id);
+        if (markError) console.error('Sent but could not mark:', who.email, kind, markError.message);
+
+        items.push({ email: who.email, name: who.firstName, kind, result: 'sent' });
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      } catch (err) {
+        console.error('Payment email failed:', who.email, kind, err);
+        items.push({ email: who.email, name: who.firstName, kind, result: `FAILED: ${err instanceof Error ? err.message : String(err)}` });
+      }
+    }
+  }
+
+  if (items.length === 0) return '';
+
+  const heading = PAYMENT_EMAILS_LIVE ? 'Payment-problem emails sent' : 'Payment-problem emails: DRY RUN (nothing sent)';
+  const listHtml = items
+    .map((i) => `<li>${i.name || 'Member'} (${i.email}): ${i.kind === 'first' ? 'first email' : 'one-week reminder'}, ${i.result}</li>`)
+    .join('');
+  await sendEmail({
+    to: ADMIN_EMAIL,
+    subject: `[MTNS MADE] ${heading}: ${items.length}`,
+    html: `<div style="font-family: Arial, sans-serif; max-width: 600px;"><h3>${heading}</h3><ul>${listHtml}</ul>${
+      PAYMENT_EMAILS_LIVE ? '' : '<p style="color:#666">To start sending, set the PAYMENT_EMAILS_LIVE secret to true.</p>'
+    }</div>`,
+    from: FROM_SUPPORT,
+  });
+
+  return ` Payment emails: ${items.length} ${PAYMENT_EMAILS_LIVE ? 'processed' : 'due (dry run)'}.`;
+}
+
 // Main reconciliation logic
 async function runReconciliation(): Promise<{ fixes: ReconciliationFix[]; summary: string }> {
   console.log('Starting subscription reconciliation...');
@@ -348,6 +427,8 @@ async function runReconciliation(): Promise<{ fixes: ReconciliationFix[]; summar
   const recordedAsFailing = new Set<string>((paymentRows || []).map((r: { memberstack_id: string }) => r.memberstack_id));
   let paymentFailingRecorded = 0;
   let paymentFailingCleared = 0;
+  // Members whose plan is in a payment-failing state in Memberstack right now (live data, not the table).
+  const failingNow = new Map<string, { email: string; firstName: string }>();
 
   // Check each Memberstack member
   for (const msMember of memberstackMembers) {
@@ -369,6 +450,12 @@ async function runReconciliation(): Promise<{ fixes: ReconciliationFix[]; summar
     if (!paymentRowsError) {
       const paymentState = getMembershipPaymentState(msMember.planConnections);
       const isRecorded = recordedAsFailing.has(msMember.id);
+      if (paymentState === 'payment_failing') {
+        failingNow.set(msMember.id, {
+          email: msMember.auth?.email || supabaseMember.email || '',
+          firstName: msMember.customFields?.['first-name'] || (supabaseMember.name || '').split(' ')[0] || '',
+        });
+      }
       if (paymentState === 'payment_failing' && !isRecorded) {
         await recordPaymentState(supabase, msMember.id, paymentState);
         paymentFailingRecorded++;
@@ -437,7 +524,20 @@ async function runReconciliation(): Promise<{ fixes: ReconciliationFix[]; summar
     await sendReconciliationReport(fixes);
   }
 
-  const summary = `Reconciliation complete. Found ${fixes.length} mismatches, fixed ${fixes.filter(f => f.success).length}. Payment failing: ${paymentFailingRecorded} newly recorded, ${paymentFailingCleared} cleared.`;
+  // Payment-problem emails to members. Runs after the loop so a failure first
+  // recorded tonight can be emailed tonight. Never throws: a problem here must
+  // not stop the reconciliation that already completed above.
+  let paymentEmailSummary = '';
+  if (!paymentRowsError) {
+    try {
+      paymentEmailSummary = await sendPaymentProblemEmails(supabase, failingNow);
+    } catch (err) {
+      console.error('sendPaymentProblemEmails failed:', err);
+      paymentEmailSummary = ' Payment emails: error (see logs).';
+    }
+  }
+
+  const summary = `Reconciliation complete. Found ${fixes.length} mismatches, fixed ${fixes.filter(f => f.success).length}. Payment failing: ${paymentFailingRecorded} newly recorded, ${paymentFailingCleared} cleared.${paymentEmailSummary}`;
   console.log(summary);
 
   return { fixes, summary };

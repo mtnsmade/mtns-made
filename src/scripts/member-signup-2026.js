@@ -605,6 +605,128 @@
     banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
+  // ============================================
+  // LOGGED-IN VISITORS (rejoin / payment problem)
+  // ============================================
+
+  // Stripe's no-code customer portal login: enter the membership email, get a
+  // code, update the card. No site login needed. Same link as the member nav.
+  const STRIPE_PORTAL_LOGIN_URL = 'https://billing.stripe.com/p/login/00gbLyawv9gudgI8ww';
+
+  // Free access plans that say nothing about whether someone is a paying member
+  // (Brand Kit access, Admin). Ignored when deciding what a visitor should see.
+  const ADD_ON_PLAN_IDS = ['pln_brand-kit-access-03pk030u', 'pln_admin-o4hk0j5b'];
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // What should a LOGGED-IN visitor to this page see?
+  //   'rejoin'          no plan at all, or every plan cancelled (a lapsed member coming back)
+  //   'payment-failing' a renewal is failing: do NOT start a second checkout, send them to fix the card
+  //   'active'          has a paying plan: nothing to buy, send them to their landing page
+  // Any status we don't recognise counts as 'active', the safe answer: the worst
+  // outcome is a redirect, never a second subscription.
+  function classifyMemberPlans(member) {
+    const connections = ((member && member.planConnections) || [])
+      .filter((c) => !(c && ADD_ON_PLAN_IDS.includes(c.planId)));
+    if (connections.length === 0) return 'rejoin';
+
+    let failing = false;
+    let allCancelled = true;
+    for (const c of connections) {
+      const status = String((c && c.status) || '').toUpperCase();
+      if (status === 'CANCELED' || status === 'CANCELLED') continue;
+      allCancelled = false;
+      if (status === 'REQUIRES_PAYMENT' || status === 'PAST_DUE' || status === 'UNPAID') {
+        failing = true;
+      } else {
+        return 'active'; // ACTIVE, TRIALING, or anything unrecognised
+      }
+    }
+    if (allCancelled) return 'rejoin';
+    return failing ? 'payment-failing' : 'active';
+  }
+
+  // Lapsed member coming back: the plan and billing they clicked are already in
+  // the URL, so skip the account form and go straight to checkout on a click.
+  function renderRejoin(container, member, membershipType, billingFrequency) {
+    const typeInfo = MEMBERSHIP_TYPES[membershipType];
+    const billingLabel = billingFrequency === 'yearly' ? 'Yearly' : 'Monthly';
+    const priceId = billingFrequency === 'yearly' ? typeInfo.yearlyPriceId : typeInfo.monthlyPriceId;
+    const firstName = escapeHtml((member.customFields && member.customFields['first-name']) || '');
+
+    container.innerHTML = `
+      <div class="ms-container">
+        <div class="ms-header">
+          <h2>WELCOME BACK</h2>
+          <div class="ms-membership-badge">${typeInfo.name} - ${billingLabel}</div>
+        </div>
+
+        <div class="ms-form">
+          <div class="ms-error-banner" id="ms-error-banner" style="display: none;"></div>
+
+          <div class="ms-info-box">
+            <p>Hi ${firstName || 'there'}, you're about to rejoin MTNS MADE. Your profile and projects come back once your payment goes through.</p>
+          </div>
+
+          <button type="button" class="ms-btn" id="ms-rejoin-btn">Continue to payment</button>
+
+          <div class="ms-login-link">
+            Want a different membership? <a href="/join/type">Choose again</a>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const btn = container.querySelector('#ms-rejoin-btn');
+    const banner = container.querySelector('#ms-error-banner');
+    btn.addEventListener('click', async () => {
+      banner.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Redirecting to checkout...';
+      try {
+        await window.$memberstackDom.purchasePlansWithCheckout({
+          priceId: priceId,
+          successUrl: window.location.origin + '/profile/start'
+        });
+      } catch (error) {
+        console.error('Rejoin checkout error:', error);
+        btn.disabled = false;
+        btn.textContent = 'Continue to payment';
+        showError(banner, (error && error.message) || 'Something went wrong. Please try again, or email support@mtnsmade.com.au.');
+      }
+    });
+  }
+
+  // A renewal payment is failing. They are still a member, so offer the fix
+  // (update the card) instead of a second subscription.
+  function renderPaymentFailing(container) {
+    container.innerHTML = `
+      <div class="ms-container">
+        <div class="ms-header">
+          <h2>YOUR PAYMENT NEEDS ATTENTION</h2>
+        </div>
+
+        <div class="ms-form">
+          <div class="ms-info-box">
+            <p>Your membership renewal didn't go through, so you don't need to sign up again. Update your card with Stripe and your membership carries on.</p>
+          </div>
+
+          <a class="ms-btn" href="${STRIPE_PORTAL_LOGIN_URL}" target="_blank" rel="noopener" style="display: block; text-align: center; text-decoration: none; box-sizing: border-box;">Update payment method</a>
+
+          <div class="ms-login-link">
+            Need a hand? <a href="mailto:support@mtnsmade.com.au">Email support</a>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   // Render error state
   function renderError(container, message) {
     container.innerHTML = `
@@ -652,9 +774,18 @@
       // Check if already logged in
       const { data: member } = await window.$memberstackDom.getCurrentMember();
       if (member) {
-        // Already logged in - send them to their member landing page.
-        // (This was /member/dashboard, which does not exist: found 2026-12-15.)
-        window.location.href = '/profile/start';
+        // Already logged in. What happens next depends on their plans: a lapsed
+        // member rejoins here, someone with a failing payment is shown how to
+        // fix it, and everyone else goes to their member landing page.
+        // (That page was /member/dashboard, which does not exist: found 2026-12-15.)
+        const state = classifyMemberPlans(member);
+        if (state === 'rejoin') {
+          renderRejoin(container, member, membershipType, billingFrequency);
+        } else if (state === 'payment-failing') {
+          renderPaymentFailing(container);
+        } else {
+          window.location.href = '/profile/start';
+        }
         return;
       }
 
