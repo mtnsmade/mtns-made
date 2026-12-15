@@ -652,8 +652,9 @@
       // Check if already logged in
       const { data: member } = await window.$memberstackDom.getCurrentMember();
       if (member) {
-        // Already logged in - redirect to dashboard or onboarding
-        window.location.href = '/member/dashboard';
+        // Already logged in - send them to their member landing page.
+        // (This was /member/dashboard, which does not exist: found 2026-12-15.)
+        window.location.href = '/profile/start';
         return;
       }
 
