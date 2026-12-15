@@ -320,7 +320,10 @@ ${SITE_URL}`;
 
 // Notify member their subscription has been reactivated and profile is live
 async function sendReactivationEmail(email: string, firstName: string): Promise<void> {
-  const profileUrl = SITE_URL + '/profile/dashboard';
+  // The member landing page is /profile/start. This used to point at
+  // /profile/dashboard, which does not exist (404), so the button in the
+  // welcome-back email went nowhere (found 2026-12-15).
+  const profileUrl = SITE_URL + '/profile/start';
 
   const emailHtml = `
 <!DOCTYPE html>
