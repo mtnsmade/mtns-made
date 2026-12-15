@@ -207,9 +207,16 @@ async function notifyAdminNewMember(email: string, firstName: string, lastName: 
   }
 }
 
-// Notify member their subscription has been cancelled and profile archived
+// Notify member their subscription has been cancelled and profile archived.
+//
+// The Resubscribe button used to point at /members/plans, a page that does not
+// exist (404), so every lapsed member who clicked it hit a dead end (found
+// 2026-12-15). It now sends people to the join page, and tells them to log in
+// first: an existing account that picks a plan while logged out gets the
+// sign-up form's "account already exists" error instead.
 async function sendCancellationEmail(email: string, firstName: string): Promise<void> {
-  const resubscribeUrl = SITE_URL + '/members/plans';
+  const loginUrl = SITE_URL + '/login';
+  const rejoinUrl = SITE_URL + '/join/type';
 
   const emailHtml = `
 <!DOCTYPE html>
@@ -234,22 +241,40 @@ async function sendCancellationEmail(email: string, firstName: string): Promise<
                 Your membership has ended
               </h2>
               <p style="margin: 0 0 20px; color: #555555; font-size: 16px; line-height: 1.6;">
-                Hi ${firstName || 'there'}, your MTNS MADE membership has been cancelled and your profile is no longer visible in the directory.
+                Hi ${firstName || 'there'},
               </p>
-              <p style="margin: 0 0 30px; color: #555555; font-size: 16px; line-height: 1.6;">
-                If you'd like to rejoin the community and have your profile reinstated, you're welcome to resubscribe at any time.
+              <p style="margin: 0 0 20px; color: #555555; font-size: 16px; line-height: 1.6;">
+                Your MTNS MADE membership has ended, so your profile and projects are no longer showing in the directory. This usually happens when a payment couldn't be taken, for example after a card was replaced or expired, or when a subscription is cancelled.
+              </p>
+              <p style="margin: 0 0 20px; color: #555555; font-size: 16px; line-height: 1.6;">
+                Nothing has been lost. Your profile and projects are saved, and if you rejoin they come back exactly as they were once your payment goes through.
+              </p>
+              <p style="margin: 0 0 12px; color: #555555; font-size: 16px; line-height: 1.6;">
+                <strong>To rejoin:</strong>
+              </p>
+              <p style="margin: 0 0 12px; color: #555555; font-size: 16px; line-height: 1.6;">
+                1. Log in with this email address: <a href="${loginUrl}" style="color: #1a1a1a; font-weight: 600;">Log in</a>
+              </p>
+              <p style="margin: 0 0 20px; color: #555555; font-size: 16px; line-height: 1.6;">
+                2. Choose your membership and enter your payment details:
               </p>
               <table role="presentation" cellspacing="0" cellpadding="0" style="margin: 0 auto 30px;">
                 <tr>
                   <td style="background-color: #1a1a1a; border-radius: 6px;">
-                    <a href="${resubscribeUrl}" style="display: inline-block; padding: 16px 32px; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: 600;">
-                      Resubscribe
+                    <a href="${rejoinUrl}" style="display: inline-block; padding: 16px 32px; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: 600;">
+                      Rejoin MTNS MADE
                     </a>
                   </td>
                 </tr>
               </table>
-              <p style="margin: 0; color: #888888; font-size: 14px; line-height: 1.6;">
-                Questions? Reply to this email and we'll be happy to help.
+              <p style="margin: 0 0 20px; color: #555555; font-size: 16px; line-height: 1.6;">
+                If the sign-up page tells you an account already exists, log in first and then choose your membership again.
+              </p>
+              <p style="margin: 0 0 20px; color: #555555; font-size: 16px; line-height: 1.6;">
+                If anything doesn't work, or you'd like a hand, just reply to this email.
+              </p>
+              <p style="margin: 0; color: #555555; font-size: 16px; line-height: 1.6;">
+                Cheers,<br>The MTNS MADE team
               </p>
             </td>
           </tr>
@@ -269,14 +294,20 @@ async function sendCancellationEmail(email: string, firstName: string): Promise<
 
   const emailText = `Hi ${firstName || 'there'},
 
-Your MTNS MADE membership has been cancelled and your profile is no longer visible in the directory.
+Your MTNS MADE membership has ended, so your profile and projects are no longer showing in the directory. This usually happens when a payment couldn't be taken, for example after a card was replaced or expired, or when a subscription is cancelled.
 
-If you'd like to rejoin, you're welcome to resubscribe at any time:
-${resubscribeUrl}
+Nothing has been lost. Your profile and projects are saved, and if you rejoin they come back exactly as they were once your payment goes through.
 
-Questions? Reply to this email and we'll be happy to help.
+To rejoin:
+1. Log in with this email address: ${loginUrl}
+2. Choose your membership and enter your payment details: ${rejoinUrl}
 
-MTNS MADE
+If the sign-up page tells you an account already exists, log in first and then choose your membership again.
+
+If anything doesn't work, or you'd like a hand, just reply to this email.
+
+Cheers,
+The MTNS MADE team
 ${SITE_URL}`;
 
   try {
