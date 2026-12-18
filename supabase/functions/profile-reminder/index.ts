@@ -1,9 +1,12 @@
 /**
  * MTNS MADE - Profile Completion Reminder
- * Sends email reminders to members with incomplete profiles
+ * Weekly email to paying members whose profile is incomplete, listing what
+ * is still missing. It repeats every week until the profile is complete.
+ * Members whose profile only looks incomplete (nothing is missing) are not
+ * emailed: they are listed in the admin summary to be checked.
  *
  * Run modes:
- * - POST { mode: 'scheduled' } - Send to members 1+ day old, not yet reminded
+ * - POST { mode: 'scheduled' } - Send to members 1+ day old, not reminded in the last 6 days
  * - POST { mode: 'batch' } - Send to ALL incomplete profiles (one-time catch-up)
  * - POST { mode: 'test', email: 'test@example.com', name?: 'First Name' } - Send test email
  */
@@ -23,7 +26,7 @@ const SITE_URL = 'https://www.mtnsmade.com.au';
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
 // Email template
-function getEmailHtml(firstName: string): string {
+function getEmailHtml(firstName: string, missing: string[]): string {
   return `
 <!DOCTYPE html>
 <html>
@@ -52,24 +55,15 @@ function getEmailHtml(firstName: string): string {
               </h2>
 
               <p style="margin: 0 0 20px; color: #555555; font-size: 16px; line-height: 1.6;">
-                Thanks for joining MTNS MADE! We noticed your profile isn't complete yet.
+                Your MTNS MADE profile isn't finished yet. A complete profile helps people find you in the directory and shows your work at its best.
               </p>
 
-              <p style="margin: 0 0 20px; color: #555555; font-size: 16px; line-height: 1.6;">
-                A complete profile helps other creatives find you in the directory and shows off your amazing work. It only takes a few minutes!
-              </p>
-
-              <p style="margin: 0 0 30px; color: #555555; font-size: 16px; line-height: 1.6;">
-                <strong>Here's what you need:</strong>
+              <p style="margin: 0 0 12px; color: #555555; font-size: 16px; line-height: 1.6;">
+                <strong>Still to add:</strong>
               </p>
 
               <ul style="margin: 0 0 30px; padding-left: 20px; color: #555555; font-size: 16px; line-height: 1.8;">
-                <li>Profile picture</li>
-                <li>Feature/header image</li>
-                <li>A short bio (50+ characters)</li>
-                <li>Your location</li>
-                <li>At least one category</li>
-                <li>At least one project</li>
+                ${missing.map((m) => `<li>${m}</li>`).join('')}
               </ul>
 
               <!-- CTA Button -->
@@ -77,14 +71,14 @@ function getEmailHtml(firstName: string): string {
                 <tr>
                   <td style="background-color: #1a1a1a; border-radius: 6px;">
                     <a href="${SITE_URL}/profile/start" style="display: inline-block; padding: 16px 32px; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: 600;">
-                      Complete Your Profile
+                      Finish your profile
                     </a>
                   </td>
                 </tr>
               </table>
 
               <p style="margin: 30px 0 0; color: #888888; font-size: 14px; line-height: 1.6;">
-                If you have any questions, just reply to this email - we're here to help!
+                We'll send this reminder each week until your profile is complete. Questions? Just reply to this email.
               </p>
             </td>
           </tr>
@@ -109,25 +103,18 @@ function getEmailHtml(firstName: string): string {
 `;
 }
 
-function getEmailText(firstName: string): string {
+function getEmailText(firstName: string, missing: string[]): string {
   return `
 Hi ${firstName || 'there'},
 
-Thanks for joining MTNS MADE! We noticed your profile isn't complete yet.
+Your MTNS MADE profile isn't finished yet. A complete profile helps people find you in the directory and shows your work at its best.
 
-A complete profile helps other creatives find you in the directory and shows off your amazing work. It only takes a few minutes!
+Still to add:
+${missing.map((m) => `- ${m}`).join('\n')}
 
-Here's what you need:
-- Profile picture
-- Feature/header image
-- A short bio (50+ characters)
-- Your location
-- At least one category
-- At least one project
+Finish your profile: ${SITE_URL}/profile/start
 
-Complete your profile: ${SITE_URL}/profile/start
-
-If you have any questions, just reply to this email - we're here to help!
+We'll send this reminder each week until your profile is complete. Questions? Just reply to this email.
 
 MTNS MADE
 Blue Mountains Creative Community
@@ -135,13 +122,42 @@ ${SITE_URL}
 `;
 }
 
-async function sendReminderEmail(to: string, firstName: string): Promise<boolean> {
+// What a member still needs, using the same rules as the Edit Profile page
+// (member-edit-profile-supabase.js): profile photo, header image, a bio of 20+
+// characters, a location and at least one category.
+const CATEGORY_TABLES = ['member_sub_directories', 'member_space_categories', 'member_supplier_categories'];
+
+async function getMissingItems(members: Array<{ id: string; profile_image_url: string | null; header_image_url: string | null; bio: string | null; suburb_id: string | null }>): Promise<Map<string, string[]>> {
+  const withCategory = new Set<string>();
+  const ids = members.map((m) => m.id);
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    for (const table of CATEGORY_TABLES) {
+      const { data, error } = await supabase.from(table).select('member_id').in('member_id', chunk);
+      if (error) throw error;
+      (data || []).forEach((r: { member_id: string }) => withCategory.add(r.member_id));
+    }
+  }
+  const result = new Map<string, string[]>();
+  for (const m of members) {
+    const missing: string[] = [];
+    if (!m.profile_image_url) missing.push('A profile photo');
+    if (!m.header_image_url) missing.push('A header (feature) image');
+    if ((m.bio || '').trim().length < 20) missing.push('A short bio');
+    if (!m.suburb_id) missing.push('Your location');
+    if (!withCategory.has(m.id)) missing.push('At least one category');
+    result.set(m.id, missing);
+  }
+  return result;
+}
+
+async function sendReminderEmail(to: string, firstName: string, missing: string[]): Promise<boolean> {
   try {
     const result = await sendEmail({
       to,
-      subject: 'Complete your MTNS MADE profile',
-      html: getEmailHtml(firstName),
-      text: getEmailText(firstName),
+      subject: 'Finish your MTNS MADE profile',
+      html: getEmailHtml(firstName, missing),
+      text: getEmailText(firstName, missing),
       from: FROM_HELLO,
     });
 
@@ -161,17 +177,20 @@ async function sendReminderEmail(to: string, firstName: string): Promise<boolean
 async function getIncompleteMembers(mode: 'scheduled' | 'batch') {
   let query = supabase
     .from('members')
-    .select('id, email, first_name, created_at, profile_reminder_sent_at')
+    .select('id, email, first_name, created_at, profile_reminder_sent_at, profile_image_url, header_image_url, bio, suburb_id')
     .eq('profile_complete', false)
     .eq('subscription_status', 'active')
+    .eq('is_deleted', false)
     .not('email', 'is', null);
 
   if (mode === 'scheduled') {
-    // Only members created more than 1 day ago who haven't been reminded
+    // Members who joined more than a day ago and have not had a reminder in
+    // the last 6 days (6, not 7, so a late cron run never skips a week).
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const sixDaysAgo = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString();
     query = query
       .lt('created_at', oneDayAgo)
-      .is('profile_reminder_sent_at', null);
+      .or(`profile_reminder_sent_at.is.null,profile_reminder_sent_at.lt.${sixDaysAgo}`);
   } else {
     // Batch mode: all incomplete profiles not yet reminded
     query = query.is('profile_reminder_sent_at', null);
@@ -201,8 +220,16 @@ async function markReminderSent(memberId: string) {
 // Send weekly summary to admin
 async function sendAdminSummary(
   sentMembers: Array<{ email: string; first_name: string }>,
-  failedCount: number
+  failedCount: number,
+  looksComplete: Array<{ email: string; first_name: string }> = []
 ): Promise<void> {
+  const looksCompleteHtml = looksComplete.length > 0
+    ? `<p style="margin: 0 0 12px; color: #333; font-size: 14px; font-weight: 600;">Marked incomplete but nothing is missing (not emailed, please check):</p>
+              <ul style="margin: 0 0 24px; padding-left: 20px; color: #555; font-size: 14px; line-height: 1.8;">${looksComplete.map(m => `<li>${m.first_name || 'Unknown'} (${m.email})</li>`).join('')}</ul>`
+    : '';
+  const looksCompleteText = looksComplete.length > 0
+    ? `\nMarked incomplete but nothing is missing (not emailed, please check):\n${looksComplete.map(m => `- ${m.first_name || 'Unknown'} (${m.email})`).join('\n')}\n`
+    : '';
 
   const totalSent = sentMembers.length;
   const membersList = sentMembers.length > 0
@@ -257,6 +284,8 @@ async function sendAdminSummary(
               </ul>
               ` : '<p style="margin: 0 0 24px; color: #666; font-size: 14px;">No members needed reminding this week.</p>'}
 
+              ${looksCompleteHtml}
+
               <table role="presentation" cellspacing="0" cellpadding="0">
                 <tr>
                   <td style="background-color: #1a1a1a; border-radius: 6px;">
@@ -292,7 +321,7 @@ Failed: ${failedCount}
 
 Members contacted:
 ${membersList}
-
+${looksCompleteText}
 View Admin Dashboard: ${SITE_URL}/admin
 
 ---
@@ -347,24 +376,39 @@ serve(async (req) => {
         );
       }
 
-      const sent = await sendReminderEmail(testEmail, body.name || 'Test User');
+      const sent = await sendReminderEmail(testEmail, body.name || 'Test User', ['A profile photo', 'A header (feature) image']);
       return new Response(
         JSON.stringify({ success: sent, mode: 'test', email: testEmail }),
         { headers: { 'Content-Type': 'application/json' } }
       );
     }
 
-    // Get members to email
+    // Get members to email, and what each one is missing
     const members = await getIncompleteMembers(mode);
-    console.log(`Found ${members.length} members to remind`);
+    const missingById = await getMissingItems(members);
+    const toEmail = members.filter((m) => (missingById.get(m.id) || []).length > 0);
+    // Flagged incomplete but nothing is missing: the profile_complete flag is
+    // probably wrong (ROADMAP R-005). Don't email them; list them for staff.
+    const looksComplete = members.filter((m) => (missingById.get(m.id) || []).length === 0);
+    console.log(`Found ${toEmail.length} members to remind, ${looksComplete.length} that look complete`);
+
+    // dryRun: report who would be emailed, send nothing, change nothing
+    if (body.dryRun === true) {
+      const counts: Record<string, number> = {};
+      toEmail.forEach((m) => { const k = (missingById.get(m.id) || []).join(' + '); counts[k] = (counts[k] || 0) + 1; });
+      return new Response(
+        JSON.stringify({ success: true, mode, dryRun: true, wouldSend: toEmail.length, looksComplete: looksComplete.length, missing: counts }),
+        { headers: { 'Content-Type': 'application/json' } }
+      );
+    }
 
     // Send emails
     let sent = 0;
     let failed = 0;
     const sentMembers: Array<{ email: string; first_name: string }> = [];
 
-    for (const member of members) {
-      const success = await sendReminderEmail(member.email, member.first_name);
+    for (const member of toEmail) {
+      const success = await sendReminderEmail(member.email, member.first_name, missingById.get(member.id) || []);
 
       if (success) {
         await markReminderSent(member.id);
@@ -382,10 +426,10 @@ serve(async (req) => {
 
     // Send admin summary (always, even if no reminders sent)
     await new Promise(resolve => setTimeout(resolve, 500));
-    await sendAdminSummary(sentMembers, failed);
+    await sendAdminSummary(sentMembers, failed, looksComplete);
 
     return new Response(
-      JSON.stringify({ success: true, mode, sent, failed, total: members.length }),
+      JSON.stringify({ success: true, mode, sent, failed, looksComplete: looksComplete.length, total: members.length }),
       { headers: { 'Content-Type': 'application/json' } }
     );
   } catch (error) {
