@@ -1541,6 +1541,21 @@ async function updateWebflowMember(webflowId: string, record: MemberRecord, oldR
 
   console.log('Webflow member updated:', webflowId);
 
+  // Webflow can change the slug on save (it lowercases one with capitals).
+  // Keep Supabase and Memberstack on the address the page really has, so the
+  // directory and the member's profile link don't point at a dead URL.
+  try {
+    const updated = await response.json();
+    const actualSlug = updated?.fieldData?.slug;
+    if (actualSlug && record.slug && actualSlug !== record.slug) {
+      console.log('Webflow changed member slug, saving it back:', record.slug, '->', actualSlug);
+      await updateMemberWithWebflowId(record.id, webflowId, actualSlug);
+      await updateMemberstack(record.memberstack_id, webflowId, actualSlug);
+    }
+  } catch (err) {
+    console.error('Could not check member slug after update:', err);
+  }
+
   // Publish to apply changes
   console.log('Publishing member after update...');
   await publishWebflowMember(webflowId);

@@ -214,11 +214,22 @@ export async function syncMembershipTypeCustomField(
 // case where the webhook already failed once - stays consistent. Mirrors the
 // existing pattern already used for opportunity and project slugs (try base,
 // then -2, -3, ..., then a timestamp suffix as a last resort).
+// Member page addresses are always lowercase. Webflow lowercases a slug with
+// capitals the next time the item is saved, which breaks the old address and
+// every link built from members.slug, so never store one.
+export function normalizeMemberSlug(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
 export async function findAvailableMemberSlug(
   // deno-lint-ignore no-explicit-any
   supabase: any,
-  baseSlug: string
+  rawSlug: string
 ): Promise<string> {
+  const baseSlug = normalizeMemberSlug(rawSlug);
   const { data: existing } = await supabase
     .from('members')
     .select('slug')
