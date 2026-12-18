@@ -1523,7 +1523,11 @@ async function updateWebflowMember(webflowId: string, record: MemberRecord, oldR
       },
       body: JSON.stringify({
         fieldData,
-        isDraft: record.subscription_status !== 'active' || !record.profile_complete,
+        // A paying member's page stays live even if their profile is incomplete
+        // (for example a missing photo). Only members who are not active go to
+        // draft. New pages are still only created for complete profiles, and
+        // profile-reminder emails incomplete members weekly.
+        isDraft: record.subscription_status !== 'active',
         isArchived: record.subscription_status === 'lapsed',
       }),
     }
