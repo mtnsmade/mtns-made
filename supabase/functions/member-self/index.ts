@@ -20,7 +20,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { verifyMember, authErrorResponse, VerifiedMember } from '../_shared/auth.ts';
-import { resolveMembershipTypeId, hasActivePlan } from '../_shared/memberstack.ts';
+import { resolveMembershipTypeId, hasActivePlan, normalizeMemberSlug } from '../_shared/memberstack.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -71,6 +71,8 @@ function cleanFields(input: unknown): Record<string, unknown> {
     if (v === null || v === '') out[k] = null;
     else if (typeof v === 'string') out[k] = v.slice(0, MAX_TEXT);
   }
+  // Page addresses are always lowercase (see normalizeMemberSlug)
+  if (typeof out.slug === 'string') out.slug = normalizeMemberSlug(out.slug) || null;
   for (const k of BOOL_FIELDS) {
     if (k in f && typeof f[k] === 'boolean') out[k] = f[k];
   }
@@ -131,7 +133,7 @@ serve(async (req) => {
         return json({ member: (await getOwn()) || (await createOwn()) });
 
       case 'slug-check': {
-        const slug = typeof body.slug === 'string' ? body.slug.trim() : '';
+        const slug = typeof body.slug === 'string' ? normalizeMemberSlug(body.slug.trim()) : '';
         if (!slug) return json({ error: 'slug required' }, 400);
         const { data, error } = await supabase
           .from('members')
