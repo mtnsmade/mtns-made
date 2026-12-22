@@ -1267,15 +1267,24 @@
 
   // Member and staff scripts fire 'mtns:login-expired' when a server call
   // says the login is no longer valid. Show one clear banner for it.
+  // Memberstack can move the member to the login page straight away, before
+  // the banner can be read, so it is remembered and shown there too.
+  const LOGIN_EXPIRED_KEY = 'mtns-login-expired-at';
+  const onLoginPage = () => window.location.pathname.replace(/\/$/, '') === '/tools/login';
+
   function showLoginExpired() {
     if (document.getElementById('mtns-login-expired')) return;
+    const atLogin = onLoginPage();
+    if (!atLogin) {
+      try { sessionStorage.setItem(LOGIN_EXPIRED_KEY, String(Date.now())); } catch (e) { /* storage blocked */ }
+    }
     const bar = document.createElement('div');
     bar.id = 'mtns-login-expired';
     bar.setAttribute('role', 'alert');
     bar.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;z-index:100000;max-width:640px;margin:0 auto;background:#1a1a1a;color:#fff;border-radius:8px;padding:16px 20px;display:flex;gap:16px;align-items:center;justify-content:space-between;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25)';
     bar.innerHTML = '<div><strong>Your login has expired,</strong> so that last action didn&rsquo;t go through. Log in again, then try it again.</div>' +
-      '<button type="button" style="flex:none;background:#fff;color:#1a1a1a;border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer">Log in again</button>';
-    bar.querySelector('button').addEventListener('click', async () => {
+      (atLogin ? '' : '<button type="button" style="flex:none;background:#fff;color:#1a1a1a;border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer">Log in again</button>');
+    bar.querySelector('button')?.addEventListener('click', async () => {
       const ms = window.$memberstackDom;
       if (!ms) { window.location.reload(); return; }
       try { await ms.logout(); } catch (e) { /* already logged out */ }
@@ -1290,6 +1299,21 @@
   }
 
   window.addEventListener('mtns:login-expired', showLoginExpired);
+
+  // Arrived at the login page within two minutes of an expired login
+  function showExpiredOnLoginPage() {
+    if (!onLoginPage()) return;
+    try {
+      const at = Number(sessionStorage.getItem(LOGIN_EXPIRED_KEY));
+      sessionStorage.removeItem(LOGIN_EXPIRED_KEY);
+      if (at && Date.now() - at < 120000) showLoginExpired();
+    } catch (e) { /* storage blocked */ }
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', showExpiredOnLoginPage);
+  } else {
+    showExpiredOnLoginPage();
+  }
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', fillFieldLinks);
