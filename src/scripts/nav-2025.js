@@ -1186,7 +1186,14 @@
     const header = document.querySelector('.x-header');
     if (!header) return;
 
-    if (!document.getElementById('x-nav-styles')) {
+    // The navigation is built on the Webflow canvas ("Site navigation"
+    // component). Where it is present this script only fills in the member's
+    // details and runs the menus. The drawing code below is the fallback for
+    // pages that still have an empty header.
+    const isNative = !!header.querySelector('.x-nav');
+    if (isNative) setupEventListeners(header);
+
+    if (!isNative && !document.getElementById('x-nav-styles')) {
       const styleEl = document.createElement('style');
       styleEl.id = 'x-nav-styles';
       styleEl.textContent = styles;
@@ -1225,8 +1232,25 @@
       } catch (err) { console.warn('MTNS Nav: Error getting member', err); }
     }
 
+    if (isNative) {
+      fillMember(header, navOptions);
+      return;
+    }
     header.innerHTML = renderNav(navOptions);
     setupEventListeners(header);
+  }
+
+  // Native navigation: elements marked data-nav="in" / data-nav="out" are
+  // shown by login state, and the rest are filled with the member's details.
+  function fillMember(header, { isLoggedIn, firstName, lastName, email, profileUrl }) {
+    document.documentElement.setAttribute('data-member', isLoggedIn ? 'in' : 'out');
+    if (!isLoggedIn) return;
+    const setText = (key, value) => header.querySelectorAll(`[data-nav="${key}"]`).forEach((el) => { el.textContent = value; });
+    setText('greeting', `Hello, ${firstName}`);
+    setText('full-name', lastName ? `${firstName} ${lastName}` : firstName);
+    setText('email', email);
+    header.querySelectorAll('[data-nav="profile-link"]').forEach((el) => { el.setAttribute('href', profileUrl || ''); });
+    header.querySelectorAll('.x-nav-overlay-user-btn').forEach((el) => { el.setAttribute('href', profileUrl || '/profile'); });
   }
 
   // ============================================
