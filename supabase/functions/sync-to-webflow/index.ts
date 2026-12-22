@@ -128,7 +128,7 @@ interface CategoryData {
 }
 
 import { sendEmail, FROM_HELLO, FROM_SUPPORT } from '../_shared/gmail.ts';
-import { getMemberDirectoryWebflowIds } from '../_shared/member-directories.ts';
+import { getMemberDirectoryFields, getMemberDisplayName } from '../_shared/member-directories.ts';
 
 // Initialize Supabase client with service role key
 function getSupabaseClient() {
@@ -1445,11 +1445,14 @@ async function mapMemberToWebflowFields(record: MemberRecord, includeSlug: boole
     fieldData['chosen-directories'] = categoryWebflowIds;
   }
 
-  // Main directories: the directory pages list members by this field
-  const directoryWebflowIds = await getMemberDirectoryWebflowIds(getSupabaseClient(), record.id);
-  if (directoryWebflowIds) {
-    fieldData['directories'] = directoryWebflowIds;
+  // For the directory pages: which ones list this member, what their filter
+  // buttons match, and the name on the card
+  const directoryFields = await getMemberDirectoryFields(getSupabaseClient(), record.id);
+  if (directoryFields) {
+    fieldData['directories'] = directoryFields.directories;
+    fieldData['filter-tags'] = directoryFields.filterTags;
   }
+  fieldData['display-name'] = getMemberDisplayName(record);
 
   // Space/Supplier flags
   fieldData['member-is-creative-space'] = record.is_creative_space || false;
