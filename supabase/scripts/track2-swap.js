@@ -156,9 +156,10 @@ async function preflight(subId, ledgerBySub) {
   if (s.collection_method !== 'charge_automatically') failed.push('invoice billing');
   if (s.items.data.length !== 1) failed.push('more than one item');
   const targetPrice = await stripeGet(`/prices/${target.stripe}`);
-  // Where the fee changes, the next charge must be the one the notice named.
+  // Where the fee changes, the next charge must be the one the notice named or a
+  // later one (a late swap only means the member paid the old fee for longer).
   if (!notice || notice.status !== 'sent') failed.push('no sent notice in the ledger');
-  else if (targetPrice.unit_amount !== item.price.unit_amount && notice.effective_date !== longDate(periodEnd)) {
+  else if (targetPrice.unit_amount !== item.price.unit_amount && notice.effective_date !== longDate(periodEnd) && Date.parse(`${notice.effective_date} UTC`) > periodEnd * 1000) {
     failed.push(`renews ${longDate(periodEnd)} but the new fee starts ${notice.effective_date}: swap after that renewal`);
   }
 
