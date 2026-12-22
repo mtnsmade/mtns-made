@@ -661,6 +661,14 @@ async function deleteFromWebflow(webflowId: string): Promise<void> {
       console.log('Webflow item already deleted or not found:', webflowId);
       return;
     }
+    // 409: projects or events still link to this member, so Webflow refuses
+    // the delete. Archive the page instead (same as a cancellation), so it
+    // comes off the site and the rest of the deletion clean-up still runs.
+    if (response.status === 409) {
+      console.warn('Webflow refused to delete a member that is still linked, archiving instead:', webflowId);
+      await archiveInWebflow(webflowId);
+      return;
+    }
     console.error('Webflow delete error:', response.status, errorText);
     throw new Error(`Webflow API error: ${response.status} - ${errorText}`);
   }
