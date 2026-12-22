@@ -55,7 +55,8 @@ Webflow has a staging domain, `mtns-made.webflow.io`. In the Designer's publish 
 | Job | When (UTC) | Function |
 |---|---|---|
 | daily-subscription-reconcile | 19:00 daily | `subscription-reconcile` |
-| daily-lapsed-member-cleanup | 19:15 daily | `lapsed-member-cleanup` |
+| daily-lapsed-member-cleanup | 19:15 daily, does nothing before 5 January 2027 | `lapsed-member-cleanup` |
+| daily-onboarding-reminder | 20:00 daily | `onboarding-reminder` |
 | daily-abandoned-signup-reminder | 21:00 daily | `abandoned-signup-reminder` |
 | daily-consistency-check (now weekly) | 19:00 Monday | `check-consistency` |
 | weekly-member-visibility-stocktake | 19:30 Monday | `member-visibility-stocktake` |
