@@ -93,6 +93,8 @@
   let supabase = null;
   let currentStep = 1;
   let totalSteps = 5;
+  // True when the suburb given on the sign-up form was found, so it is not asked again
+  let suburbFromSignup = false;
   let memberData = null;  // Memberstack data
   let supabaseMember = null;  // Supabase member record
   let categories = { directories: [], subDirectories: [], spaceCategories: [], supplierCategories: [] };
@@ -1535,15 +1537,26 @@
   // RENDER FUNCTIONS
   // ============================================
 
+  // Step 4 (location) is only needed when there is something left to ask:
+  // business types add an address and hours, everyone else only a suburb.
+  // Step numbers stay 1 to 5 in the saved progress; only the display changes.
+  function skipsLocationStep() {
+    return suburbFromSignup && !isBusinessType(memberData?.customFields?.['membership-type']);
+  }
+
+  function displayStep(step) {
+    return step === 5 && skipsLocationStep() ? 4 : step;
+  }
+
   function renderProgress(container) {
-    const membershipType = memberData?.customFields?.['membership-type'];
-    totalSteps = 5;
+    totalSteps = skipsLocationStep() ? 4 : 5;
+    const shownStep = displayStep(currentStep);
 
     let html = '<div class="ms-progress">';
     for (let i = 1; i <= totalSteps; i++) {
       let className = 'ms-progress-step';
-      if (i < currentStep) className += ' completed';
-      if (i === currentStep) className += ' active';
+      if (i < shownStep) className += ' completed';
+      if (i === shownStep) className += ' active';
       html += `<div class="${className}"></div>`;
     }
     html += '</div>';
@@ -2076,7 +2089,7 @@
           showError(errorBanner, 'Please select at least one category');
           return;
         }
-        currentStep = 4;
+        currentStep = skipsLocationStep() ? 5 : 4;
         await saveProgress(currentStep); // Auto-save progress
         renderCurrentStep(container);
       });
@@ -2090,7 +2103,7 @@
           showError(errorBanner, 'Please select at least one category');
           return;
         }
-        currentStep = 4;
+        currentStep = skipsLocationStep() ? 5 : 4;
         await saveProgress(currentStep); // Auto-save progress
         renderCurrentStep(container);
       });
@@ -2205,9 +2218,11 @@
   function renderStep4(container) {
     const membershipType = memberData?.customFields?.['membership-type'];
     const showBusinessFields = isBusinessType(membershipType);
-    const stepTitle = showBusinessFields ? 'Step 4: Location & Hours' : 'Step 4: Location';
+    const stepTitle = showBusinessFields
+      ? (suburbFromSignup ? 'Step 4: Address & Hours' : 'Step 4: Location & Hours')
+      : 'Step 4: Location';
     const stepDesc = showBusinessFields
-      ? 'Select your suburb and optionally add address details.'
+      ? (suburbFromSignup ? 'Optionally add your address and opening hours.' : 'Select your suburb and optionally add address details.')
       : 'Select your suburb so members can find you in the directory.';
 
     container.innerHTML = `
@@ -2223,6 +2238,7 @@
           <h3 class="ms-step-title">${stepTitle}</h3>
           <p class="ms-step-description">${stepDesc}</p>
 
+          ${suburbFromSignup ? '' : `
           <div class="ms-form-field">
             <label>Suburb <span class="required">*</span></label>
             <select class="ms-form-input" id="ms-suburb-select">
@@ -2231,6 +2247,7 @@
             </select>
             <div class="ms-hint">This helps members find you in the directory</div>
           </div>
+          `}
 
           ${showBusinessFields ? `
           <div class="ms-form-field">
@@ -2290,7 +2307,8 @@
     const nextBtn = container.querySelector('#ms-next-btn');
     const errorBanner = container.querySelector('#ms-error-banner');
 
-    suburbSelect.addEventListener('change', () => {
+    // Not shown when the suburb came from the sign-up form
+    if (suburbSelect) suburbSelect.addEventListener('change', () => {
       const selectedOption = suburbSelect.options[suburbSelect.selectedIndex];
       if (selectedOption.value) {
         formData.suburb = {
@@ -2348,7 +2366,7 @@
   }
 
   function renderStep5(container) {
-    const stepNumber = 5;
+    const stepNumber = displayStep(5);
 
     container.innerHTML = `
       <div class="ms-container">
@@ -2449,7 +2467,7 @@
     });
 
     backBtn.addEventListener('click', () => {
-      currentStep = 4;
+      currentStep = skipsLocationStep() ? 3 : 4;
       renderCurrentStep(container);
     });
 
@@ -2663,7 +2681,8 @@
       }
 
       // Check if already completed
-      if (member.customFields?.['onboarding-complete'] === 'true') {
+      // (Memberstack returns this as true or 'true')
+      if (String(member.customFields?.['onboarding-complete']) === 'true') {
         renderAlreadyCompleted(container);
         return;
       }
@@ -2672,38 +2691,21 @@
       await loadCategories();
       await loadAllSuburbs();
 
-      // Pre-populate suburb from Memberstack if set during signup
-      // Note: Memberstack stores Webflow ID, need to find Supabase UUID
-      const savedSuburbWebflowId = member.customFields?.['suburb-id'];
-      const savedSuburbName = member.customFields?.['suburb'];
-      if (savedSuburbWebflowId && savedSuburbName) {
-        // Look up the Supabase suburb by webflow_id
-        const matchingSuburb = suburbs.find(s => s.webflow_id === savedSuburbWebflowId);
-        if (matchingSuburb) {
-          formData.suburb = {
-            id: matchingSuburb.id,
-            name: matchingSuburb.name
-          };
-          console.log('Pre-populated suburb from signup (matched to Supabase):', formData.suburb);
-        } else {
-          // Fallback: try to find by name
-          const suburbByName = suburbs.find(s => s.name === savedSuburbName);
-          if (suburbByName) {
-            formData.suburb = {
-              id: suburbByName.id,
-              name: suburbByName.name
-            };
-            console.log('Pre-populated suburb from signup (matched by name):', formData.suburb);
-          } else {
-            console.warn('Could not find suburb in Supabase:', savedSuburbWebflowId, savedSuburbName);
-          }
-        }
+      // Use the suburb from the sign-up form. Memberstack only keeps its name
+      // (it has no suburb-id field), so match on the name.
+      const signupSuburbName = member.customFields?.['suburb']?.trim();
+      const signupSuburb = signupSuburbName && suburbs.find(s => s.name === signupSuburbName);
+      if (signupSuburb) {
+        formData.suburb = { id: signupSuburb.id, name: signupSuburb.name };
+        suburbFromSignup = true;
+      } else if (signupSuburbName) {
+        console.warn('Suburb from sign-up not found, asking again:', signupSuburbName);
       }
 
       // Check for saved progress and resume from where they left off
       const savedStep = await loadSavedProgress();
       if (savedStep && savedStep > 1) {
-        currentStep = savedStep;
+        currentStep = savedStep === 4 && skipsLocationStep() ? 5 : savedStep;
         console.log('Resuming onboarding from step', currentStep);
       }
 

@@ -552,7 +552,6 @@
             'last-name': lastName,
             'slug': slug,
             'suburb': suburbName,
-            'suburb-id': suburbId,
             'membership-type': membershipType,
             'billing-frequency': billingFrequency,
             'onboarding-complete': 'false'

@@ -416,6 +416,7 @@ interface MemberstackMemberData {
   customFields?: {
     'first-name'?: string;
     'last-name'?: string;
+    'suburb'?: string;
     'membership-type'?: string;
     'webflow-member-id'?: string;
     'member-webflow-url'?: string;
@@ -452,18 +453,18 @@ async function getMemberByMemberstackId(memberstackId: string) {
   return data;
 }
 
-// Look up suburb Supabase UUID by Webflow ID
-async function getSuburbIdByWebflowId(webflowId: string): Promise<string | null> {
+// Look up suburb Supabase UUID by name (Memberstack only keeps the name)
+async function getSuburbIdByName(name: string): Promise<string | null> {
   const supabase = getSupabaseClient();
 
   const { data, error } = await supabase
     .from('suburbs')
     .select('id')
-    .eq('webflow_id', webflowId)
-    .single();
+    .eq('name', name)
+    .maybeSingle();
 
   if (error || !data) {
-    console.warn('Could not find suburb by Webflow ID:', webflowId, error?.message);
+    console.warn('Could not find suburb by name:', name, error?.message);
     return null;
   }
 
@@ -550,12 +551,12 @@ async function createMember(memberData: MemberstackMemberData): Promise<boolean>
   const membershipTypeId = await resolveMembershipTypeId(supabase, memberData);
   console.log('Creating member — status:', subscriptionStatus, 'membership_type_id:', membershipTypeId);
 
-  // Look up suburb from Memberstack custom fields (stored as Webflow ID)
+  // Look up suburb from the name given on the sign-up form
   let suburbId: string | null = null;
-  const suburbWebflowId = memberData.customFields?.['suburb-id'];
-  if (suburbWebflowId) {
-    suburbId = await getSuburbIdByWebflowId(suburbWebflowId);
-    console.log('Suburb lookup:', suburbWebflowId, '->', suburbId);
+  const suburbName = memberData.customFields?.['suburb']?.trim();
+  if (suburbName) {
+    suburbId = await getSuburbIdByName(suburbName);
+    console.log('Suburb lookup:', suburbName, '->', suburbId);
   }
 
   // Build display name and slug from custom fields
@@ -1030,6 +1031,26 @@ async function handleMemberCreated(data: MemberstackMemberData): Promise<void> {
     notifyAdminNewMember(email, firstName, lastName),
   ]).catch(err => console.warn('Email notification error:', err));
   await addMemberToNewsletter(data);
+}
+
+// Read a member's current record from Memberstack. Returns null if it cannot be
+// read, so callers can fall back to what the webhook sent.
+async function fetchLiveMember(memberstackId: string | undefined): Promise<MemberstackMemberData | null> {
+  if (!memberstackId || !MEMBERSTACK_API_KEY) return null;
+  try {
+    const res = await fetch(`https://admin.memberstack.com/members/${memberstackId}`, {
+      headers: { 'X-API-KEY': MEMBERSTACK_API_KEY },
+    });
+    if (!res.ok) {
+      console.error('Memberstack lookup failed:', memberstackId, res.status);
+      return null;
+    }
+    const live = (await res.json())?.data;
+    return live?.id && live?.auth?.email ? live : null;
+  } catch (err) {
+    console.error('Memberstack lookup error:', memberstackId, err);
+    return null;
+  }
 }
 
 // Add a member with an active plan to the newsletter audience, tagged Members.
@@ -1559,13 +1580,15 @@ serve(async (req: Request) => {
         // membership_type_id resolved when the plan was attached moments
         // later - see .claude/skills/memberstack-integration/references/
         // webhook-events.md for the full incident writeup.
-        // Same nested payload structure as member.plan.canceled, assumed by
-        // convention rather than confirmed in Memberstack's docs - verify via
-        // logs on the first real delivery.
+        // The member in this payload has no plan list and no auth.email
+        // (confirmed on real deliveries, December 2026), so the live record is
+        // read first. Without it a returning member stayed lapsed until the
+        // daily reconcile, and new members were never added to the newsletter.
         const planAddedMemberData = payload.payload?.member || payload.payload;
         console.log('Extracted member ID for plan.added:', planAddedMemberData?.id);
-        await handleMemberUpdated(planAddedMemberData);
-        await addMemberToNewsletter(planAddedMemberData);
+        const livePlanAddedMember = await fetchLiveMember(planAddedMemberData?.id);
+        await handleMemberUpdated(livePlanAddedMember || planAddedMemberData);
+        await addMemberToNewsletter(livePlanAddedMember);
         break;
       }
 
