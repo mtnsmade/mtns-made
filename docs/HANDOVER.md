@@ -74,6 +74,7 @@ Every live page loads our scripts from GitHub Pages: `https://mtnsmade.github.io
 - **Never load our scripts from jsDelivr.** Its `@main` links are kept in visitors' browsers for 7 days, and links to a commit never update. All embeds were moved to GitHub Pages on 12 December 2026.
 - **Two pages use a small loader, `router.js`:** `/join/signup/2026` (loads `member-signup-2026`) and `/profile/onboarding` (loads `member-onboarding-supabase`). Each page names its script in `window.pageScript`. On `.webflow.io` the loader looks for a local dev server (`npm run dev`), so these two pages only work fully on the live domain.
 - **Two scripts are on every page** (Site settings, Custom code, Footer): `nav-2025.js` and `newsletter-subscribe.js`.
+- **The main menu is built in Webflow:** component "Site navigation", placed inside "Header - 2024". Edit its links, text and styles on the canvas. `nav-2025.js` opens and closes the menus and fills in the member's name. One embed in the component holds the open states and the 1199, 575 and 374px breakpoints. The search boxes are plain forms on purpose: Webflow's own Form element adds a spam check field to the search address.
 
 | Page | Script |
 |---|---|

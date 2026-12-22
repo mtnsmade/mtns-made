@@ -1010,7 +1010,7 @@
         <div class="x-nav-overlay-header">
           <div class="x-nav-overlay-logo">${LOGO_SVG}</div>
           <div class="x-nav-overlay-header-actions">
-            ${isLoggedIn ? `<a href="${profileUrl || '/profile'}" class="x-nav-overlay-user-btn">Hello, ${firstName} ${icons.chevronDown}</a>` : `<a href="/tools/login" class="x-nav-overlay-login-btn">${icons.login} Log In</a>`}
+            ${isLoggedIn ? `<a href="${profileUrl || '/profile/edit-profile'}" class="x-nav-overlay-user-btn">Hello, ${firstName} ${icons.chevronDown}</a>` : `<a href="/tools/login" class="x-nav-overlay-login-btn">${icons.login} Log In</a>`}
             <button class="x-nav-overlay-close" data-action="close-menu">${icons.x}</button>
           </div>
         </div>
@@ -1250,7 +1250,7 @@
     setText('full-name', lastName ? `${firstName} ${lastName}` : firstName);
     setText('email', email);
     header.querySelectorAll('[data-nav="profile-link"]').forEach((el) => { el.setAttribute('href', profileUrl || ''); });
-    header.querySelectorAll('.x-nav-overlay-user-btn').forEach((el) => { el.setAttribute('href', profileUrl || '/profile'); });
+    header.querySelectorAll('.x-nav-overlay-user-btn').forEach((el) => { el.setAttribute('href', profileUrl || '/profile/edit-profile'); });
   }
 
   // ============================================
