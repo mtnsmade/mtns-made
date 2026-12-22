@@ -13,6 +13,7 @@
 // admin-dashboard.js's "Send Password Reset" button now calls directly from
 // the browser instead of routing through here.
 
+import { deleteOpportunity } from '../_shared/opportunity-webflow.ts';
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { verifyStaffOrInternal, authErrorResponse } from '../_shared/auth.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -84,15 +85,7 @@ serve(async (req: Request) => {
         .single();
 
       if (opp?.webflow_id) {
-        const WEBFLOW_API_TOKEN = Deno.env.get('WEBFLOW_API_TOKEN') || '';
-        const WEBFLOW_OPPORTUNITIES_COLLECTION_ID = '64a9f30abaf5ea96e9180239';
-        await fetch(
-          `https://api.webflow.com/v2/collections/${WEBFLOW_OPPORTUNITIES_COLLECTION_ID}/items/${opp.webflow_id}`,
-          {
-            method: 'DELETE',
-            headers: { 'Authorization': `Bearer ${WEBFLOW_API_TOKEN}` },
-          }
-        );
+        await deleteOpportunity(Deno.env.get('WEBFLOW_API_TOKEN') || '', opp.webflow_id);
       }
 
       const { error } = await supabase.from('opportunities').delete().eq('id', opportunityId);

@@ -2,7 +2,7 @@
  * MTNS MADE - Manage Opportunity (Approve/Reject)
  * Handles admin approval or rejection of member-submitted jobs and opportunities
  * - Updates opportunity status in Supabase
- * - Syncs approved opportunities to Webflow CMS (collection: 64a9f30abaf5ea96e9180239)
+ * - Keeps the Webflow item in step (see _shared/opportunity-webflow.ts)
  * - Sends notification email to the submitting member
  * - Sends opportunity alert to all active members
  */
@@ -10,6 +10,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { verifyMember, isStaffMember, isInternalCall, authErrorResponse } from '../_shared/auth.ts';
 import { handleMemberOpportunity } from '../_shared/member-items.ts';
+import { OPPORTUNITY_LABELS, publishOpportunity, unpublishOpportunity, deleteOpportunity } from '../_shared/opportunity-webflow.ts';
 import { BadRequest, jsonResponse } from '../_shared/owner.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { sendEmail, FROM_HELLO } from '../_shared/gmail.ts';
@@ -18,7 +19,6 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const MEMBERSTACK_API_KEY = Deno.env.get('MEMBERSTACK_API_KEY') || '';
 const WEBFLOW_API_TOKEN = Deno.env.get('WEBFLOW_API_TOKEN') || '';
-const WEBFLOW_OPPORTUNITIES_COLLECTION_ID = '64a9f30abaf5ea96e9180239';
 const SITE_URL = 'https://www.mtnsmade.com.au';
 
 interface ManageOpportunityRequest {
@@ -35,76 +35,6 @@ const corsHeaders = {
 
 function getSupabaseClient() {
   return createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-}
-
-async function syncToWebflow(opportunity: Record<string, unknown>, memberName: string, memberWebflowId: string): Promise<string | null> {
-  if (!WEBFLOW_API_TOKEN) {
-    console.warn('WEBFLOW_API_TOKEN not set — skipping Webflow sync');
-    return null;
-  }
-
-  const fieldData: Record<string, unknown> = {
-    name: opportunity.name,
-    slug: opportunity.slug,
-    'item-id': opportunity.id,
-    'memberstack-id': opportunity.memberstack_id,
-    'member-webflow-id': memberWebflowId || '',
-    'contact-name': memberName || '',
-    'application-email-address': opportunity.member_contact_email || '',
-    'company': opportunity.organization || '',
-    'summary': opportunity.description || '',
-    'criteria': opportunity.criteria || '',
-    'budget-guide': opportunity.budget || '',
-    'closing-date': opportunity.closing_date || '',
-  };
-
-  // Create item in Webflow CMS
-  const createRes = await fetch(
-    `https://api.webflow.com/v2/collections/${WEBFLOW_OPPORTUNITIES_COLLECTION_ID}/items`,
-    {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${WEBFLOW_API_TOKEN}`,
-        'Content-Type': 'application/json',
-        'accept': 'application/json',
-      },
-      body: JSON.stringify({ fieldData, isDraft: false, isArchived: false }),
-    }
-  );
-
-  if (!createRes.ok) {
-    const err = await createRes.text();
-    console.error('Webflow create item error:', createRes.status, err);
-    return null;
-  }
-
-  const created = await createRes.json();
-  const webflowId = created.id;
-  console.log('Opportunity synced to Webflow:', webflowId);
-
-  // Publish the item
-  const publishRes = await fetch(
-    `https://api.webflow.com/v2/collections/${WEBFLOW_OPPORTUNITIES_COLLECTION_ID}/items/publish`,
-    {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${WEBFLOW_API_TOKEN}`,
-        'Content-Type': 'application/json',
-        'accept': 'application/json',
-      },
-      body: JSON.stringify({ itemIds: [webflowId] }),
-    }
-  );
-
-  if (!publishRes.ok) {
-    const err = await publishRes.text();
-    console.warn('Webflow publish item warning:', publishRes.status, err);
-    // Non-fatal — item exists in CMS even if publish fails
-  } else {
-    console.log('Webflow item published:', webflowId);
-  }
-
-  return webflowId;
 }
 
 async function sendApprovalEmail(email: string, opportunityName: string): Promise<void> {
@@ -217,7 +147,7 @@ async function sendRejectionEmail(email: string, opportunityName: string, reason
               <table role="presentation" cellspacing="0" cellpadding="0" style="margin: 0 auto;">
                 <tr>
                   <td style="background-color: #1a1a1a; border-radius: 6px;">
-                    <a href="${SITE_URL}/profile/opportunities" style="display: inline-block; padding: 16px 32px; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: 600;">
+                    <a href="${SITE_URL}/opportunities/list" style="display: inline-block; padding: 16px 32px; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: 600;">
                       Edit Your Listings
                     </a>
                   </td>
@@ -247,7 +177,7 @@ async function sendRejectionEmail(email: string, opportunityName: string, reason
       to: email,
       subject: `Update on your listing "${opportunityName}"`,
       html: emailHtml,
-      text: `Thank you for submitting your listing "${opportunityName}" to MTNS MADE.\n\nUnfortunately, we weren't able to approve this listing at this time.\n${reasonPlain}\nYou're welcome to edit and resubmit, or reach out if you have any questions.\n\nEdit your listings: ${SITE_URL}/profile/opportunities\n\nMTNS MADE\n${SITE_URL}`,
+      text: `Thank you for submitting your listing "${opportunityName}" to MTNS MADE.\n\nUnfortunately, we weren't able to approve this listing at this time.\n${reasonPlain}\nYou're welcome to edit and resubmit, or reach out if you have any questions.\n\nEdit your listings: ${SITE_URL}/opportunities/list\n\nMTNS MADE\n${SITE_URL}`,
       from: FROM_HELLO,
     });
     console.log('Rejection email sent to:', email);
@@ -270,7 +200,7 @@ function buildAlertEmailHtml(
   profileComplete: boolean,
 ): string {
   const oppUrl = `${SITE_URL}/opportunities/jobs`;
-  const profileUrl = `${SITE_URL}/member-dashboard`;
+  const profileUrl = `${SITE_URL}/profile/edit-profile`;
 
   const profileNudge = profileComplete ? '' : `
           <tr>
@@ -363,15 +293,6 @@ function buildAlertEmailHtml(
 </html>`;
 }
 
-const OPPORTUNITY_TYPE_LABELS: Record<string, string> = {
-  'job':              'Job / Employment',
-  'commission':       'Commission',
-  'collaboration':    'Collaboration',
-  'call-for-entries': 'Call for Entries',
-  'residency':        'Residency / Fellowship',
-  'volunteer':        'Volunteer',
-};
-
 async function sendMemberAlerts(
   supabase: ReturnType<typeof createClient>,
   opportunity: Record<string, unknown>,
@@ -390,7 +311,7 @@ async function sendMemberAlerts(
     return;
   }
 
-  const typeLabel = OPPORTUNITY_TYPE_LABELS[opportunity.opportunity_type as string] || '';
+  const typeLabel = OPPORTUNITY_LABELS[opportunity.opportunity_type as string] || '';
   const closingFormatted = opportunity.closing_date
     ? new Date(opportunity.closing_date as string).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
     : '';
@@ -463,19 +384,14 @@ serve(async (req) => {
           body as unknown as Record<string, unknown>,
           async (opp) => {
             // Same clean-up as a rejection: take the published item off the live site.
-            try {
-              await fetch(
-                `https://api.webflow.com/v2/collections/${WEBFLOW_OPPORTUNITIES_COLLECTION_ID}/items/${opp.webflow_id}`,
-                { method: 'DELETE', headers: { 'Authorization': `Bearer ${WEBFLOW_API_TOKEN}` } }
-              );
-            } catch (err) {
-              console.warn('Webflow delete on member delete failed (non-fatal):', err);
-            }
+            await deleteOpportunity(WEBFLOW_API_TOKEN, opp.webflow_id);
             fetch(`${SUPABASE_URL}/functions/v1/publish-site`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` },
             }).catch(err => console.warn('publish-site error (non-fatal):', err));
           },
+          // An edited listing goes back to review, so it leaves the page until approved again.
+          async (opp) => { await unpublishOpportunity(WEBFLOW_API_TOKEN, opp.webflow_id); },
         );
       } catch (err) {
         if (err instanceof BadRequest) return jsonResponse({ success: false, error: err.message }, 400);
@@ -501,7 +417,7 @@ serve(async (req) => {
 
     const { data: opportunity, error: fetchError } = await supabase
       .from('opportunities')
-      .select('id, name, slug, memberstack_id, member_contact_email, organization, description, criteria, budget, closing_date, opportunity_url, is_draft, is_archived, webflow_id, contact_name')
+      .select('id, name, slug, memberstack_id, member_contact_email, organization, description, criteria, budget, closing_date, opportunity_url, opportunity_type, is_remote, created_at, is_draft, is_archived, webflow_id, contact_name')
       .eq('id', body.opportunityId)
       .single();
 
@@ -557,11 +473,8 @@ serve(async (req) => {
         memberName = (opportunity.contact_name as string) || '';
       }
 
-      // Sync to Webflow CMS
-      let webflowId = opportunity.webflow_id || null;
-      if (!webflowId) {
-        webflowId = await syncToWebflow(opportunity, memberName, memberWebflowId);
-      }
+      // Create or update the Webflow item and publish it
+      const webflowId = await publishOpportunity(WEBFLOW_API_TOKEN, opportunity, { name: memberName, webflowId: memberWebflowId });
 
       if (!webflowId) {
         // Don't mark the opportunity approved if it never actually made it to
@@ -615,14 +528,7 @@ serve(async (req) => {
     } else {
       // If previously published, delete from Webflow CMS so it's removed from the live site
       if (opportunity.webflow_id) {
-        try {
-          await fetch(
-            `https://api.webflow.com/v2/collections/${WEBFLOW_OPPORTUNITIES_COLLECTION_ID}/items/${opportunity.webflow_id}`,
-            { method: 'DELETE', headers: { 'Authorization': `Bearer ${WEBFLOW_API_TOKEN}` } }
-          );
-        } catch (err) {
-          console.warn('Webflow delete on reject failed (non-fatal):', err);
-        }
+        await deleteOpportunity(WEBFLOW_API_TOKEN, opportunity.webflow_id);
       }
 
       const { error: updateError } = await supabase

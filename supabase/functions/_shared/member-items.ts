@@ -14,6 +14,7 @@ import {
   BadRequest, httpUrl, isoDate, jsonResponse, memberDisplayName, notifyAdmins,
   ownImageUrl, recordActivity, text, uniqueSlug, uuid,
 } from './owner.ts';
+import { OPPORTUNITY_LABELS } from './opportunity-webflow.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 
@@ -142,14 +143,6 @@ export async function handleMemberEvent(supabase: Db, member: VerifiedMember, bo
 
 // ---------------------------------------------------------- opportunities
 
-const OPPORTUNITY_LABELS: Record<string, string> = {
-  'job': 'Job / Employment',
-  'commission': 'Commission',
-  'collaboration': 'Collaboration',
-  'call-for-entries': 'Call for Entries',
-  'residency': 'Residency / Fellowship',
-  'volunteer': 'Volunteer',
-};
 const OPPORTUNITY_TYPES = new Set(Object.keys(OPPORTUNITY_LABELS));
 
 export async function handleMemberOpportunity(
@@ -158,6 +151,8 @@ export async function handleMemberOpportunity(
   body: Record<string, unknown>,
   // Removes a published opportunity from Webflow (supplied by manage-opportunity).
   removeFromWebflow?: (opp: { id: string; webflow_id: string }) => Promise<void>,
+  // Takes an edited opportunity off the live page until it is approved again.
+  unpublishFromWebflow?: (opp: { id: string; webflow_id: string }) => Promise<void>,
 ): Promise<Response> {
   switch (body.action) {
     case 'member-list': {
@@ -211,6 +206,7 @@ export async function handleMemberOpportunity(
         const { data, error } = await supabase.from('opportunities').update(row).eq('id', existing.id).eq('memberstack_id', member.id).select().single();
         if (error) throw error;
         saved = data;
+        if (saved.webflow_id && unpublishFromWebflow) await unpublishFromWebflow(saved);
       } else {
         row.slug = await uniqueSlug(supabase, 'opportunities', name);
         const { data, error } = await supabase.from('opportunities').insert(row).select().single();

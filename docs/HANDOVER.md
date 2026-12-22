@@ -81,7 +81,7 @@ Every live page loads our scripts from GitHub Pages: `https://mtnsmade.github.io
 | Home | `page-loader.js` |
 | `/directories/*` | `member-filter.js`, loaded by an embed at the top of the "Member directory (native)" block |
 | `/members/*` | `contact-member-form.js` |
-| `/opportunities/jobs` | `opportunities-display.js` |
+| `/opportunities/jobs` | `jobs-list.js`, loaded by the embed at the top of the "jobs_component" block |
 | `/opportunities/list` | `member-opportunities-supabase.js` |
 | `/profile/start` | `profile-checklist-supabase.js` |
 | `/profile/edit-profile` | `member-edit-profile-supabase.js` |
@@ -92,6 +92,8 @@ Every live page loads our scripts from GitHub Pages: `https://mtnsmade.github.io
 | `/admin/dashboard` | `admin-dashboard.js` |
 
 **The ten directory pages are built in Webflow, not by a script (since 23 December 2026).** The buttons and member cards are normal Webflow lists on the Directories template, so they can be edited on the canvas. `member-filter.js` only shows, hides and counts the cards, and loads members past Webflow's limit of 100 in a list. `sync-to-webflow` fills the three member fields they rely on: Directories, Display name and Filter tags. The cards on `/directories/*` and `/directory/*` fade in on scroll. That script is in each template's page settings (footer code), because its licence doesn't allow it in a public repo.
+
+**The jobs page is built in Webflow too.** The rows, filter buttons and pop-ups are in the "jobs_component" block, filled from the Jobs & Opportunities collection. A listing shows exactly when its Webflow item is published: approving a listing creates or updates the item, and a member's edit takes it off the page until it is approved again (`_shared/opportunity-webflow.ts`). Manage listings in the admin dashboard, not in the CMS, because the next approval overwrites changes made there. `jobs-list.js` runs the filter buttons and pop-ups, adds "Closing soon" in the last 14 days, and adds the contact email, which is kept out of the page's HTML. Closed listings stay on the page until someone removes them.
 
 Checked against every live page on 13 December 2026; the directory pages again on 23 December. Before a database permission change, check the live HTML again: an old script version on one page can break. A stale embed broke all ten directory pages from 20 to 23 November 2026.
 
@@ -115,6 +117,7 @@ At 29 November 2026:
 |---|---|
 | `_shared/memberstack.ts` | admin-update-member, check-consistency, lapsed-member-cleanup, member-self, memberstack-webhook, query-members, reconcile-members, subscription-reconcile |
 | `_shared/auth.ts` | admin-data, admin-tools, admin-update-member, lapsed-member-cleanup, manage-event, manage-opportunity, member-messages, member-self, publish-site, query-members, support-report |
+| `_shared/opportunity-webflow.ts`, `_shared/member-items.ts` | manage-event, manage-opportunity, admin-tools |
 | `_shared/gmail.ts` | 19 functions, including memberstack-webhook and sync-to-webflow (use the grep) |
 
 `--no-verify-jwt` is needed because these functions check callers themselves (`_shared/auth.ts`: a member token, a staff login, or the internal secret), rather than through Supabase's own JWT check.
