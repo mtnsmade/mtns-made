@@ -1702,6 +1702,69 @@ async function updateMemberWithWebflowId(memberId: string, webflowId: string, ac
   console.log(`Updated member ${memberId} with Webflow ID: ${webflowId}${actualSlug ? `, slug: ${actualSlug}` : ''}`);
 }
 
+// Sign-up saves the member row several times within a couple of seconds, and each save
+// starts its own sync. Without a claim, two syncs could both see "no page yet" and both
+// create one, leaving a second live page nobody owns. The primary key on
+// member_page_claims lets only one of them through.
+const PAGE_CLAIM_EXPIRY_MS = 5 * 60 * 1000;
+
+async function claimMemberPage(memberId: string): Promise<boolean> {
+  const supabase = getSupabaseClient();
+
+  // A claim left behind by a crashed run must not block the member for good
+  await supabase
+    .from('member_page_claims')
+    .delete()
+    .eq('member_id', memberId)
+    .lt('claimed_at', new Date(Date.now() - PAGE_CLAIM_EXPIRY_MS).toISOString());
+
+  const { error } = await supabase.from('member_page_claims').insert({ member_id: memberId });
+  if (!error) return true;
+  if (error.code === '23505') return false;
+  throw error;
+}
+
+async function releaseMemberPage(memberId: string): Promise<void> {
+  const { error } = await getSupabaseClient().from('member_page_claims').delete().eq('member_id', memberId);
+  if (error) console.error('Could not release member page claim:', memberId, error);
+}
+
+async function createMemberPageOnce(record: MemberRecord, oldRecord: MemberRecord | null): Promise<void> {
+  if (!(await claimMemberPage(record.id))) {
+    // Nothing is lost: when the other sync saves the page ID, that save starts an
+    // update sync carrying the member's latest details.
+    console.log('Member page is already being created by another sync, skipping:', record.id);
+    return;
+  }
+
+  try {
+    // Read after claiming: the payload can predate a page created moments ago
+    const { data: current, error } = await getSupabaseClient()
+      .from('members')
+      .select('webflow_id')
+      .eq('id', record.id)
+      .single();
+    if (error) throw error;
+
+    if (current.webflow_id) {
+      await updateWebflowMember(current.webflow_id, record, oldRecord);
+      return;
+    }
+
+    const webflowResult = await createWebflowMember(record);
+    if (webflowResult) {
+      // Update Supabase with Webflow ID and actual slug (may differ from what we sent)
+      await updateMemberWithWebflowId(record.id, webflowResult.id, webflowResult.slug);
+      // Sync Webflow ID and URL back to Memberstack using actual slug
+      await updateMemberstack(record.memberstack_id, webflowResult.id, webflowResult.slug);
+      // Update any existing projects to link them to this member
+      await updateProjectsWithMemberWebflowId(record.memberstack_id, webflowResult.id);
+    }
+  } finally {
+    await releaseMemberPage(record.id);
+  }
+}
+
 // Handle member webhook
 async function handleMemberWebhook(payload: WebhookPayload): Promise<void> {
   const record = payload.record as MemberRecord | null;
@@ -1725,16 +1788,7 @@ async function handleMemberWebhook(payload: WebhookPayload): Promise<void> {
         break;
       }
 
-      const webflowResult = await createWebflowMember(record);
-
-      if (webflowResult) {
-        // Update Supabase with Webflow ID and actual slug (may differ from what we sent)
-        await updateMemberWithWebflowId(record.id, webflowResult.id, webflowResult.slug);
-        // Sync Webflow ID and URL back to Memberstack using actual slug
-        await updateMemberstack(record.memberstack_id, webflowResult.id, webflowResult.slug);
-        // Update any existing projects to link them to this member
-        await updateProjectsWithMemberWebflowId(record.memberstack_id, webflowResult.id);
-      }
+      await createMemberPageOnce(record, oldRecord);
 
       break;
     }
@@ -1752,15 +1806,7 @@ async function handleMemberWebhook(payload: WebhookPayload): Promise<void> {
 
       // If no Webflow ID yet and profile is complete, create
       if (!record.webflow_id && record.profile_complete) {
-        const webflowResult = await createWebflowMember(record);
-        if (webflowResult) {
-          // Update Supabase with Webflow ID and actual slug (may differ from what we sent)
-          await updateMemberWithWebflowId(record.id, webflowResult.id, webflowResult.slug);
-          // Sync Webflow ID and URL back to Memberstack using actual slug
-          await updateMemberstack(record.memberstack_id, webflowResult.id, webflowResult.slug);
-          // Update any existing projects to link them to this member
-          await updateProjectsWithMemberWebflowId(record.memberstack_id, webflowResult.id);
-        }
+        await createMemberPageOnce(record, oldRecord);
         break;
       }
 

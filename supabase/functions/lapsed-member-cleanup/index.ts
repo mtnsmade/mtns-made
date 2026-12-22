@@ -81,8 +81,10 @@ async function isStillActiveInMemberstack(memberstackId: string): Promise<boolea
   return hasActivePlan(planConnections);
 }
 
-async function sendFinalRetentionWarningEmail(email: string, firstName: string, deleteDate: string): Promise<void> {
-  const resubscribeUrl = SITE_URL + '/members/plans';
+async function sendFinalRetentionWarningEmail(email: string, firstName: string, deleteDate: string): Promise<boolean> {
+  // /members/plans does not exist. Lapsed members log in, then choose a plan.
+  const loginUrl = SITE_URL + '/login';
+  const rejoinUrl = SITE_URL + '/join/type';
 
   const emailHtml = `
 <!DOCTYPE html>
@@ -110,12 +112,12 @@ async function sendFinalRetentionWarningEmail(email: string, firstName: string, 
                 Hi ${firstName || 'there'}, your MTNS MADE profile has been archived since your membership payment lapsed. We haven't heard from you, so this is a reminder that your profile and portfolio data will be permanently removed on <strong>${deleteDate}</strong> unless you reactivate before then.
               </p>
               <p style="margin: 0 0 30px; color: #555555; font-size: 16px; line-height: 1.6;">
-                Reactivate any time before that date to keep your profile and everything on it exactly as it was.
+                To keep your profile and everything on it, <a href="${loginUrl}" style="color: #1a1a1a; font-weight: 600;">log in</a> with this email address before that date, then choose your membership.
               </p>
               <table role="presentation" cellspacing="0" cellpadding="0" style="margin: 0 auto 30px;">
                 <tr>
                   <td style="background-color: #1a1a1a; border-radius: 6px;">
-                    <a href="${resubscribeUrl}" style="display: inline-block; padding: 16px 32px; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: 600;">
+                    <a href="${rejoinUrl}" style="display: inline-block; padding: 16px 32px; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: 600;">
                       Reactivate my profile
                     </a>
                   </td>
@@ -144,8 +146,9 @@ async function sendFinalRetentionWarningEmail(email: string, firstName: string, 
 
 Your MTNS MADE profile has been archived since your membership payment lapsed. We haven't heard from you, so this is a reminder that your profile and portfolio data will be permanently removed on ${deleteDate} unless you reactivate before then.
 
-Reactivate any time before that date to keep your profile and everything on it exactly as it was:
-${resubscribeUrl}
+To keep your profile and everything on it, before that date:
+1. Log in with this email address: ${loginUrl}
+2. Choose your membership: ${rejoinUrl}
 
 Questions? Reply to this email and we'll be happy to help.
 
@@ -160,9 +163,10 @@ ${SITE_URL}`;
       text: emailText,
       from: FROM_HELLO,
     });
-    console.log('Final retention warning email sent to:', email);
+    return true;
   } catch (error) {
     console.error('Error sending final retention warning email:', error);
+    return false;
   }
 }
 
@@ -235,6 +239,7 @@ serve(async (req: Request) => {
 
     const now = Date.now();
     let warningsSent = 0;
+    let warningFailedCount = 0;
     let deletedCount = 0;
     let deleteFailedCount = 0;
     let skippedStillActive = 0;
@@ -278,13 +283,22 @@ serve(async (req: Request) => {
           if (dryRun) {
             decisions.push({ name: label, action: `[DRY RUN] would send final warning (delete date: ${deleteDate})` });
           } else {
-            if (member.email) {
-              await sendFinalRetentionWarningEmail(member.email, member.first_name || member.name?.split(' ')[0] || '', deleteDate);
+            // Only record a warning that was really sent. The record is what allows the
+            // delete 10 days later, so a failed or impossible send must not count.
+            const sent = member.email
+              ? await sendFinalRetentionWarningEmail(member.email, member.first_name || member.name?.split(' ')[0] || '', deleteDate)
+              : false;
+            if (!sent) {
+              warningFailedCount++;
+              decisions.push({ name: label, action: 'FAILED: warning not sent, member not marked as warned, will retry on next run' });
+              await sleep(DELAY_BETWEEN_MEMBERS_MS);
+              continue;
             }
-            await supabase
+            const { error: markError } = await supabase
               .from('members')
               .update({ retention_warning_sent: true, retention_warning_sent_at: new Date().toISOString() })
               .eq('id', member.id);
+            if (markError) console.error('Warning sent but not recorded', member.id, markError);
             decisions.push({ name: label, action: 'sent final warning' });
           }
           warningsSent++;
@@ -296,10 +310,10 @@ serve(async (req: Request) => {
       await sleep(DELAY_BETWEEN_MEMBERS_MS);
     }
 
-    console.log(`lapsed-member-cleanup (dryRun=${dryRun}): ${warningsSent} warnings, ${deletedCount} deletes, ${deleteFailedCount} delete failures, ${skippedStillActive} skipped (still active)`);
+    console.log(`lapsed-member-cleanup (dryRun=${dryRun}): ${warningsSent} warnings, ${warningFailedCount} warning failures, ${deletedCount} deletes, ${deleteFailedCount} delete failures, ${skippedStillActive} skipped (still active)`);
 
     return new Response(
-      JSON.stringify({ success: true, dryRun, warningsSent, deletedCount, deleteFailedCount, skippedStillActive, decisions }),
+      JSON.stringify({ success: true, dryRun, warningsSent, warningFailedCount, deletedCount, deleteFailedCount, skippedStillActive, decisions }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (error) {
