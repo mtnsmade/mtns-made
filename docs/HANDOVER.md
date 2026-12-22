@@ -78,7 +78,7 @@ Every live page loads our scripts from GitHub Pages: `https://mtnsmade.github.io
 | Page | Script |
 |---|---|
 | Home | `page-loader.js` |
-| `/directories/*` | `directory-filter.js` |
+| `/directories/*` | `member-filter.js`, loaded by an embed at the top of the "Member directory (native)" block |
 | `/members/*` | `contact-member-form.js` |
 | `/opportunities/jobs` | `opportunities-display.js` |
 | `/opportunities/list` | `member-opportunities-supabase.js` |
@@ -90,7 +90,9 @@ Every live page loads our scripts from GitHub Pages: `https://mtnsmade.github.io
 | `/profile/support` | `member-support-form.js` |
 | `/admin/dashboard` | `admin-dashboard.js` |
 
-Checked against every live page on 13 December 2026. Before a database permission change, check the live HTML again: an old script version on one page can break. A stale embed broke all ten directory pages from 20 to 23 November 2026.
+**The ten directory pages are built in Webflow, not by a script (since 23 December 2026).** The buttons and member cards are normal Webflow lists on the Directories template, so they can be edited on the canvas. `member-filter.js` only shows, hides and counts the cards, and loads members past Webflow's limit of 100 in a list. `sync-to-webflow` fills the three member fields they rely on: Directories, Display name and Filter tags. The cards on `/directories/*` and `/directory/*` fade in on scroll. That script is in each template's page settings (footer code), because its licence doesn't allow it in a public repo.
+
+Checked against every live page on 13 December 2026; the directory pages again on 23 December. Before a database permission change, check the live HTML again: an old script version on one page can break. A stale embed broke all ten directory pages from 20 to 23 November 2026.
 
 ## 5. Making changes
 
