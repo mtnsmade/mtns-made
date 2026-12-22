@@ -48,7 +48,7 @@ export function paymentEmailsDue(row: PaymentStatusRow, now: Date): PaymentEmail
   return due;
 }
 
-function esc(value: string): string {
+export function esc(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -62,7 +62,7 @@ interface EmailParts {
   text: string;
 }
 
-function layout(innerHtml: string): string {
+export function layout(innerHtml: string): string {
   return `
 <!DOCTYPE html>
 <html>
@@ -100,9 +100,9 @@ ${innerHtml}
 </html>`;
 }
 
-const P = 'margin: 0 0 20px; color: #555555; font-size: 16px; line-height: 1.6;';
+export const P = 'margin: 0 0 20px; color: #555555; font-size: 16px; line-height: 1.6;';
 
-function button(label: string, url: string): string {
+export function button(label: string, url: string): string {
   return `              <table role="presentation" cellspacing="0" cellpadding="0" style="margin: 0 auto 30px;">
                 <tr>
                   <td style="background-color: #1a1a1a; border-radius: 6px;">

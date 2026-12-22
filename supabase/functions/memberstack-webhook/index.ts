@@ -6,11 +6,14 @@
 // - member.plan.added: A plan was attached post-creation (e.g. the two-step
 //   signup flow's checkout step) - re-runs the same status/type resolution
 //   as member.updated
+// - member.plan.updated: Plan changed in place - update the membership type, and
+//   confirm by email when the member has cancelled ahead of their end date
 // - member.plan.canceled: Plan canceled - archive in Webflow
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { sendEmail, FROM_HELLO, FROM_SUPPORT } from '../_shared/gmail.ts';
+import { confirmCancellation } from '../_shared/cancellation-email.ts';
 import { upsertSubscriber, NEWSLETTER_TAG_MEMBER } from '../_shared/mailchimp.ts';
 import { hasActivePlan, isActiveStatus, getActivePlanConnection, resolveMembershipTypeId, syncMembershipTypeCustomField, findAvailableMemberSlug, getMembershipTypeSlugByPlanId, getMembershipTypeIdBySlug, getMembershipPaymentState, recordPaymentState } from '../_shared/memberstack.ts';
 
@@ -1331,7 +1334,8 @@ async function handleMemberPlanUpdated(payload: {
 
   // Re-read the live member. Fall back to the single plan connection in the
   // payload only if the lookup fails.
-  let planConnections: Array<{ planId?: string; status?: string }> = [];
+  let planConnections: Array<{ planId?: string; status?: string; payment?: { cancelAtDate?: number | string | null } | null }> = [];
+  let liveEmail = '';
   let currentCustomField: string | undefined = payload.member?.customFields?.['membership-type'];
   let readLive = false;
   if (MEMBERSTACK_API_KEY) {
@@ -1342,6 +1346,7 @@ async function handleMemberPlanUpdated(payload: {
       if (res.ok) {
         const live = (await res.json())?.data;
         planConnections = live?.planConnections || [];
+        liveEmail = live?.auth?.email || '';
         currentCustomField = live?.customFields?.['membership-type'] ?? currentCustomField;
         readLive = true;
       } else {
@@ -1353,6 +1358,26 @@ async function handleMemberPlanUpdated(payload: {
   }
   if (!readLive && payload.planConnection) {
     planConnections = [payload.planConnection];
+  }
+
+  // Cancelling in the customer portal arrives here, with the end date only on
+  // the live record. Checked before the tier map below, because members on the
+  // legacy flat plan are not in that map and still need the confirmation.
+  if (readLive) {
+    const existing = await getMemberByMemberstackId(memberstackId);
+    if (existing && existing.subscription_status !== 'lapsed') {
+      const result = await confirmCancellation(
+        getSupabaseClient(),
+        {
+          memberstackId,
+          email: liveEmail || existing.email,
+          firstName: existing.first_name || existing.name?.split(' ')[0] || '',
+        },
+        planConnections,
+        (email) => sendEmail({ ...email, from: FROM_HELLO })
+      );
+      if (result !== 'none') console.log('member.plan.updated - cancellation confirmation:', result);
+    }
   }
 
   // The first ACTIVE plan that is one of our tier plans decides the type.
