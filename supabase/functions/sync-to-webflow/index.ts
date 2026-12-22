@@ -128,6 +128,7 @@ interface CategoryData {
 }
 
 import { sendEmail, FROM_HELLO, FROM_SUPPORT } from '../_shared/gmail.ts';
+import { getMemberDirectoryWebflowIds } from '../_shared/member-directories.ts';
 
 // Initialize Supabase client with service role key
 function getSupabaseClient() {
@@ -1442,6 +1443,12 @@ async function mapMemberToWebflowFields(record: MemberRecord, includeSlug: boole
   const categoryWebflowIds = await getMemberCategoryWebflowIds(record.id);
   if (categoryWebflowIds.length > 0) {
     fieldData['chosen-directories'] = categoryWebflowIds;
+  }
+
+  // Main directories: the directory pages list members by this field
+  const directoryWebflowIds = await getMemberDirectoryWebflowIds(getSupabaseClient(), record.id);
+  if (directoryWebflowIds) {
+    fieldData['directories'] = directoryWebflowIds;
   }
 
   // Space/Supplier flags
