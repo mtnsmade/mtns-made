@@ -1,0 +1,15 @@
+node_modules
+
+# Build output: GitHub Actions builds and publishes it on every push to main
+dist/
+
+# Machine files
+.DS_Store
+supabase/.temp/
+
+# Keys: never commit (this repo is public)
+.env
+*.env
+
+# Site check output
+site-audit/
